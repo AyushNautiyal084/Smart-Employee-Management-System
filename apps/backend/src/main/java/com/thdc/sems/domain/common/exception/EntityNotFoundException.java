@@ -1,26 +1,20 @@
 package com.thdc.sems.domain.common.exception;
 
 /**
- * Base exception for all domain-specific exceptions in SEMS.
+ * Exception thrown when an entity is not found in the system.
  *
  * @author SEMS Team
  * @version 1.0.0
  */
-public abstract class DomainException extends RuntimeException {
+public class EntityNotFoundException extends DomainException {
 
-    private final String errorCode;
+    private static final String ERROR_CODE = "ENTITY_NOT_FOUND";
 
-    protected DomainException(String message, String errorCode) {
-        super(message);
-        this.errorCode = errorCode;
+    public EntityNotFoundException(String entityName, Object identifier) {
+        super(String.format("%s not found with identifier: %s", entityName, identifier), ERROR_CODE);
     }
 
-    protected DomainException(String message, String errorCode, Throwable cause) {
-        super(message, cause);
-        this.errorCode = errorCode;
-    }
-
-    public String getErrorCode() {
-        return errorCode;
+    public EntityNotFoundException(String message) {
+        super(message, ERROR_CODE);
     }
 }

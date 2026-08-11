@@ -67,12 +67,25 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     List<Employee> findByReportingManagerIdAndDeletedFalse(Long managerId);
 
     /**
-     * Finds all active employees.
+     * Finds all non-deleted employees.
      *
      * @param pageable pagination information
-     * @return Page of active employees
+     * @return Page of non-deleted employees
      */
-    Page<Employee> findByStatusAndDeletedFalse(Employee.EmployeeStatus status, Pageable pageable);
+    Page<Employee> findByDeletedFalse(Pageable pageable);
+
+    /**
+     * Finds potential managers — non-deleted employees who have people reporting
+     * to them, or who hold a managerial designation.
+     *
+     * @param pageable pagination information
+     * @return Page of potential managers
+     */
+    @Query("SELECT DISTINCT e FROM Employee e WHERE e.deleted = false AND (" +
+           "e.id IN (SELECT DISTINCT emp.reportingManagerId FROM Employee emp " +
+           "           WHERE emp.reportingManagerId IS NOT NULL AND emp.deleted = false) OR " +
+           "e.designationId IN (SELECT d.id FROM Designation d WHERE d.isManagerial = true))")
+    Page<Employee> findPotentialManagers(Pageable pageable);
 
     /**
      * Searches employees by name containing the search term.

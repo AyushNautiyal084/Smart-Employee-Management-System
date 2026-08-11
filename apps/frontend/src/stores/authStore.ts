@@ -15,6 +15,7 @@ const DEMO_USERS: Record<string, { password: string; user: User }> = {
       employeeId: null,
       firstName: 'System',
       lastName: 'Admin',
+      roles: ['ADMIN', 'HR'],
     }
   },
   hr: {
@@ -26,6 +27,7 @@ const DEMO_USERS: Record<string, { password: string; user: User }> = {
       employeeId: 1,
       firstName: 'HR',
       lastName: 'Manager',
+      roles: ['HR'],
     }
   },
   manager: {
@@ -37,6 +39,7 @@ const DEMO_USERS: Record<string, { password: string; user: User }> = {
       employeeId: 2,
       firstName: 'Team',
       lastName: 'Manager',
+      roles: ['MANAGER'],
     }
   },
   employee: {
@@ -48,6 +51,7 @@ const DEMO_USERS: Record<string, { password: string; user: User }> = {
       employeeId: 3,
       firstName: 'John',
       lastName: 'Doe',
+      roles: ['EMPLOYEE'],
     }
   }
 }
@@ -55,7 +59,7 @@ const DEMO_USERS: Record<string, { password: string; user: User }> = {
 // Check if backend is available
 async function isBackendAvailable(): Promise<boolean> {
   try {
-    const response = await fetch('http://localhost:8080/api/actuator/health', {
+    const response = await fetch('http://localhost:8080/actuator/health', {
       method: 'GET',
       signal: AbortSignal.timeout(2000)
     })
@@ -79,7 +83,7 @@ interface AuthState {
 
 export const useAuthStore = create<AuthState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       user: null,
       isAuthenticated: false,
       isLoading: false,

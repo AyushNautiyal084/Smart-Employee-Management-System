@@ -24,8 +24,7 @@ function getFirstDayOfMonth(year: number, month: number) {
   return new Date(year, month, 1).getDay()
 }
 
-export function Calendar({ mode = 'single', selected, onSelect, className }: CalendarProps) {
-  const [currentDate, setCurrentDate] = useState(selected || new Date())
+export function Calendar({ selected, onSelect, className }: CalendarProps) {
   const [viewDate, setViewDate] = useState(selected || new Date())
 
   const year = viewDate.getFullYear()
@@ -43,7 +42,6 @@ export function Calendar({ mode = 'single', selected, onSelect, className }: Cal
 
   const handleDayClick = (day: number) => {
     const date = new Date(year, month, day)
-    setCurrentDate(date)
     onSelect?.(date)
   }
 

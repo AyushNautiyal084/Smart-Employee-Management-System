@@ -1,10 +1,12 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { ArrowLeft, Save, Loader2 } from 'lucide-react'
-import { useAppStore } from '@/stores/employeeStore'
+import { ArrowLeft, Save, Loader2, Copy, Check, KeyRound, AlertCircle } from 'lucide-react'
+import { useCreateEmployee, useUpdateEmployee, useEmployee, useManagers } from '@/hooks/useEmployees'
+import { useDepartments } from '@/hooks/useDepartments'
+import { useDesignations } from '@/hooks/useDesignations'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -16,6 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { PageLoader } from '@/components/common/LoadingSpinner'
 import { motion } from 'motion/react'
 
 const employeeSchema = z.object({
@@ -44,16 +47,19 @@ type EmployeeFormData = z.infer<typeof employeeSchema>
 export function EmployeeFormPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const {
-    departments,
-    designations,
-    employees,
-    createEmployee,
-    updateEmployee,
-    isLoading,
-  } = useAppStore()
-
   const isEditMode = Boolean(id)
+  const employeeId = id ? parseInt(id) : undefined
+
+  const { data: employee, isLoading: employeeLoading } = useEmployee(employeeId)
+  const { data: departments } = useDepartments({ size: 100 })
+  const { data: designations } = useDesignations({ size: 100 })
+  const { data: managers } = useManagers()
+
+  const createMutation = useCreateEmployee()
+  const updateMutation = useUpdateEmployee()
+
+  const [createdPassword, setCreatedPassword] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
 
   const {
     register,
@@ -71,48 +77,66 @@ export function EmployeeFormPage() {
     },
   })
 
-  // Pre-fill form in edit mode
+  // Pre-fill form in edit mode once the employee loads
   useEffect(() => {
-    if (isEditMode && id) {
-      const emp = employees.find(e => e.id === parseInt(id))
-      if (emp) {
-        setValue('employeeCode', emp.employeeCode)
-        setValue('firstName', emp.firstName)
-        setValue('lastName', emp.lastName)
-        setValue('middleName', '')
-        setValue('email', emp.email)
-        setValue('phone', emp.phone)
-        setValue('dateOfBirth', emp.dateOfBirth)
-        setValue('gender', emp.gender)
-        setValue('address', emp.address)
-        setValue('city', emp.city)
-        setValue('state', emp.state)
-        setValue('pincode', emp.pincode)
-        setValue('departmentId', String(emp.departmentId))
-        setValue('designationId', String(emp.designationId))
-        setValue('reportingManagerId', emp.reportingManagerId ? String(emp.reportingManagerId) : '')
-        setValue('dateOfJoining', emp.dateOfJoining)
-        setValue('employmentType', emp.employmentType)
-        setValue('basicSalary', String(emp.basicSalary))
-      }
+    if (isEditMode && employee) {
+      setValue('employeeCode', employee.employeeCode)
+      setValue('firstName', employee.firstName)
+      setValue('lastName', employee.lastName)
+      setValue('middleName', employee.middleName ?? '')
+      setValue('email', employee.email)
+      setValue('phone', employee.phone ?? '')
+      setValue('dateOfBirth', employee.dateOfBirth ?? '')
+      setValue('gender', employee.gender)
+      setValue('address', employee.address ?? '')
+      setValue('city', employee.city ?? '')
+      setValue('state', employee.state ?? '')
+      setValue('pincode', employee.pincode ?? '')
+      setValue('departmentId', employee.departmentId ? String(employee.departmentId) : '')
+      setValue('designationId', employee.designationId ? String(employee.designationId) : '')
+      setValue('reportingManagerId', employee.reportingManagerId ? String(employee.reportingManagerId) : '')
+      setValue('dateOfJoining', employee.dateOfJoining)
+      setValue('employmentType', employee.employmentType ?? 'PERMANENT')
+      setValue('basicSalary', employee.basicSalary ? String(employee.basicSalary) : '')
     }
-  }, [isEditMode, id, employees, setValue])
+  }, [isEditMode, employee, setValue])
+
+  const handleCopyPassword = async () => {
+    if (!createdPassword) return
+    try {
+      await navigator.clipboard.writeText(createdPassword)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // clipboard unavailable — ignore
+    }
+  }
 
   const onSubmit = (data: EmployeeFormData) => {
     const payload = {
       ...data,
       departmentId: parseInt(data.departmentId),
       designationId: parseInt(data.designationId),
-      reportingManagerId: data.reportingManagerId ? parseInt(data.reportingManagerId) : null,
-      basicSalary: data.basicSalary ? parseFloat(data.basicSalary) : 30000,
+      reportingManagerId: data.reportingManagerId ? parseInt(data.reportingManagerId) : undefined,
+      basicSalary: data.basicSalary ? parseFloat(data.basicSalary) : undefined,
     }
 
-    if (isEditMode && id) {
-      updateEmployee(parseInt(id), payload)
+    if (isEditMode && employeeId) {
+      updateMutation.mutate(
+        { id: employeeId, data: payload },
+        {
+          onSuccess: () => navigate('/employees'),
+          onError: (err: any) => window.alert(err.message || 'Failed to update employee'),
+        }
+      )
     } else {
-      createEmployee(payload)
+      createMutation.mutate(payload, {
+        onSuccess: (res) => {
+          setCreatedPassword(res.data.tempPassword)
+        },
+        onError: (err: any) => window.alert(err.message || 'Failed to create employee'),
+      })
     }
-    navigate('/employees')
   }
 
   const watchedGender = watch('gender')
@@ -121,10 +145,52 @@ export function EmployeeFormPage() {
   const watchedDesignationId = watch('designationId')
   const watchedManagerId = watch('reportingManagerId')
 
-  // Filter managers: only senior employees
-  const potentialManagers = employees.filter(e =>
-    e.status === 'ACTIVE' && e.designationLevel >= 7
-  ).slice(0, 20)
+  if (isEditMode && employeeLoading) {
+    return <PageLoader message="Loading employee..." />
+  }
+
+  // After a successful create, show the temp password before leaving
+  if (createdPassword) {
+    return (
+      <div className="flex items-start justify-center min-h-[60vh]">
+        <Card className="w-full max-w-md">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              <KeyRound className="h-5 w-5 text-primary" />
+              Employee Created
+            </CardTitle>
+            <CardDescription>
+              A login account has been provisioned for this employee.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="rounded-md border border-amber-300 bg-amber-50 p-4">
+              <p className="flex items-start gap-2 text-sm font-medium text-amber-900">
+                <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                Save this temporary password now — it is shown only once.
+              </p>
+              <div className="mt-3 flex items-center gap-2">
+                <code className="flex-1 rounded bg-white px-3 py-2 text-sm font-mono border">
+                  {createdPassword}
+                </code>
+                <Button type="button" variant="outline" size="icon" onClick={handleCopyPassword}>
+                  {copied ? <Check className="h-4 w-4 text-green-600" /> : <Copy className="h-4 w-4" />}
+                </Button>
+              </div>
+              <p className="mt-2 text-xs text-amber-700">
+                The employee must change this password on their first login.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" onClick={() => navigate('/employees')}>
+                Back to List
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -188,7 +254,7 @@ export function EmployeeFormPage() {
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="space-y-2">
                     <Label htmlFor="email">Email *</Label>
-                    <Input id="email" type="email" placeholder="john@thdc.co.in" {...register('email')} />
+                    <Input id="email" type="email" placeholder="john@thdc.co.in" {...register('email')} disabled={isEditMode} />
                     {errors.email && <p className="text-sm text-destructive">{errors.email.message}</p>}
                   </div>
                   <div className="space-y-2">
@@ -218,7 +284,7 @@ export function EmployeeFormPage() {
                   <Select value={watchedDepartmentId} onValueChange={(v) => setValue('departmentId', v)}>
                     <SelectTrigger><SelectValue placeholder="Select department" /></SelectTrigger>
                     <SelectContent>
-                      {departments.map((dept) => (
+                      {departments?.content.map((dept) => (
                         <SelectItem key={dept.id} value={String(dept.id)}>
                           {dept.name}
                         </SelectItem>
@@ -233,9 +299,9 @@ export function EmployeeFormPage() {
                   <Select value={watchedDesignationId} onValueChange={(v) => setValue('designationId', v)}>
                     <SelectTrigger><SelectValue placeholder="Select designation" /></SelectTrigger>
                     <SelectContent>
-                      {designations.map((des) => (
+                      {designations?.content.map((des) => (
                         <SelectItem key={des.id} value={String(des.id)}>
-                          {des.name} ({des.grade})
+                          {des.name}{des.grade ? ` (${des.grade})` : ''}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -248,9 +314,9 @@ export function EmployeeFormPage() {
                   <Select value={watchedManagerId || ''} onValueChange={(v) => setValue('reportingManagerId', v)}>
                     <SelectTrigger><SelectValue placeholder="Select manager" /></SelectTrigger>
                     <SelectContent>
-                      {potentialManagers.map((emp) => (
+                      {managers?.map((emp) => (
                         <SelectItem key={emp.id} value={String(emp.id)}>
-                          {emp.fullName} — {emp.designationName}
+                          {emp.fullName}{emp.designationName ? ` — ${emp.designationName}` : ''}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -318,8 +384,8 @@ export function EmployeeFormPage() {
 
         <div className="flex justify-end gap-4 mt-6">
           <Button type="button" variant="outline" onClick={() => navigate(-1)}>Cancel</Button>
-          <Button type="submit" disabled={isSubmitting}>
-            {isSubmitting ? (
+          <Button type="submit" disabled={isSubmitting || createMutation.isPending || updateMutation.isPending}>
+            {(isSubmitting || createMutation.isPending || updateMutation.isPending) ? (
               <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving...</>
             ) : (
               <><Save className="mr-2 h-4 w-4" /> {isEditMode ? 'Update Employee' : 'Create Employee'}</>

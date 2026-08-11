@@ -46,6 +46,9 @@ public class AuthController {
     @Operation(summary = "User logout", description = "Logs out the current user")
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(@RequestHeader("Authorization") String authorization) {
+        if (authorization == null || !authorization.startsWith("Bearer ")) {
+            throw new IllegalArgumentException("Invalid Authorization header");
+        }
         String token = authorization.substring(7);
         authService.logout(token);
         return ResponseEntity.ok(ApiResponse.success("Logged out successfully", null));

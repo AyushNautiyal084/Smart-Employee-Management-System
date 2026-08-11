@@ -115,7 +115,7 @@ public class LeaveRequest extends BaseEntity {
      * Leave type enumeration.
      */
     public enum LeaveType {
-        CL, PL, SL, EL, ML, PL, LWP, RH, OPTIONAL
+        CL, PL, SL, EL, ML, LWP, RH, OPTIONAL
     }
 
     /**

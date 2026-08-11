@@ -2,6 +2,14 @@
 *.txt
 .env
 *.env.local
+apps/backend/.env
+apps/backend/src/main/resources/.env
+sk-ant-*.txt
+
+# --- TLS certificates ---
+infrastructure/nginx/ssl/*.crt
+infrastructure/nginx/ssl/*.key
+infrastructure/nginx/ssl/*.pem
 
 # --- Python ---
 __pycache__/
@@ -32,6 +40,9 @@ node_modules/
 # --- OS ---
 .DS_Store
 Thumbs.db
+
+# --- Build artifacts ---
+apps/backend/target/
 
 # --- Docker ---
 docker-compose.override.yml

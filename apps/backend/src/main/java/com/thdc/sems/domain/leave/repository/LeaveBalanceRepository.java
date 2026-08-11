@@ -1,6 +1,7 @@
 package com.thdc.sems.domain.leave.repository;
 
 import com.thdc.sems.domain.leave.model.LeaveBalance;
+import com.thdc.sems.domain.leave.model.LeaveRequest;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -28,7 +29,7 @@ public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long
      * @return Optional containing the leave balance
      */
     Optional<LeaveBalance> findByEmployeeIdAndLeaveTypeAndYear(Long employeeId,
-                                                                LeaveBalance.LeaveType leaveType,
+                                                                LeaveRequest.LeaveType leaveType,
                                                                 Integer year);
 
     /**
@@ -54,7 +55,7 @@ public interface LeaveBalanceRepository extends JpaRepository<LeaveBalance, Long
            "lb.available = lb.available - :days WHERE lb.employeeId = :employeeId " +
            "AND lb.leaveType = :leaveType AND lb.year = :year")
     int updateUsedDays(@Param("employeeId") Long employeeId,
-                       @Param("leaveType") LeaveBalance.LeaveType leaveType,
+                       @Param("leaveType") LeaveRequest.LeaveType leaveType,
                        @Param("year") Integer year,
                        @Param("days") Integer days);
 

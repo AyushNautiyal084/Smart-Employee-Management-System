@@ -18,8 +18,11 @@ RUN mvn dependency:go-offline -B
 # Copy source code
 COPY src ./src
 
-# Build the application
-RUN mvn clean package -DskipTests -B
+# Build the application.
+# -DskipTests: unit/integration tests already run in CI; skip here for speed.
+# -Djacoco.skip=true: the JaCoCo `check` gate has no coverage data when tests
+#   are skipped, so it must be disabled too (otherwise the image build fails).
+RUN mvn clean package -DskipTests -Djacoco.skip=true -B
 
 # Runtime stage
 FROM eclipse-temurin:21-jre-alpine
@@ -47,9 +50,10 @@ USER sems
 # Expose the application port
 EXPOSE 8080
 
-# Health check
+# Health check. Actuator is served at /actuator/health (context-path is `/`,
+# base-path is `/actuator`) — the `/api` prefix is only added by the gateway.
 HEALTHCHECK --interval=30s --timeout=3s --start-period=60s --retries=3 \
-    CMD curl -f http://localhost:8080/api/actuator/health || exit 1
+    CMD curl -f http://localhost:8080/actuator/health || exit 1
 
 # JVM options for production
 ENV JAVA_OPTS="-Xms512m -Xmx1024m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/app/logs"

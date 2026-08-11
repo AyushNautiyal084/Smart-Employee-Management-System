@@ -1,20 +1,62 @@
-import { useEffect } from 'react'
+import { useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
-import { ArrowLeft, Edit, Mail, Phone, MapPin, Calendar, Building2 } from 'lucide-react'
-import { useAppStore } from '@/stores/employeeStore'
+import {
+  ArrowLeft, Edit, Mail, Phone, MapPin, Calendar, Building2,
+  FileText, Upload, Download, Trash2, Loader2, UserRound,
+} from 'lucide-react'
+import { useEmployee, useUpdateEmployeeStatus } from '@/hooks/useEmployees'
+import { useDocuments, useUploadDocument, useDeleteDocument, downloadDocument } from '@/hooks/useDocuments'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { PageLoader } from '@/components/common/LoadingSpinner'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { motion } from 'motion/react'
+import type { EmployeeStatus } from '@/types'
+
+const ALL_STATUSES: EmployeeStatus[] = ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TERMINATED', 'RESIGNED']
+
+const statusVariants: Record<string, 'default' | 'secondary' | 'destructive' | 'success' | 'warning'> = {
+  ACTIVE: 'success',
+  INACTIVE: 'secondary',
+  ON_LEAVE: 'warning',
+  SUSPENDED: 'destructive',
+  TERMINATED: 'destructive',
+  RESIGNED: 'destructive',
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+}
 
 export function EmployeeDetailPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
-  const { employees, getDepartmentName, getDesignationName } = useAppStore()
+  const employeeId = id ? parseInt(id) : undefined
 
-  const employee = employees.find(e => e.id === parseInt(id || '0'))
+  const { data: employee, isLoading } = useEmployee(employeeId)
+  const { data: documents, isLoading: documentsLoading } = useDocuments(employeeId)
+  const uploadMutation = useUploadDocument()
+  const deleteMutation = useDeleteDocument()
+  const statusMutation = useUpdateEmployeeStatus()
+
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const [uploadError, setUploadError] = useState<string | null>(null)
+  const [activeTab, setActiveTab] = useState('overview')
+
+  if (isLoading) {
+    return <PageLoader message="Loading employee..." />
+  }
 
   if (!employee) {
     return (
@@ -25,12 +67,66 @@ export function EmployeeDetailPage() {
     )
   }
 
-  const getStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'success' | 'warning'> = {
-      ACTIVE: 'success', INACTIVE: 'secondary', ON_LEAVE: 'warning',
-      SUSPENDED: 'destructive', TERMINATED: 'destructive', RESIGNED: 'destructive',
+  const handleStatusChange = (value: string) => {
+    if (!employeeId || value === employee.status) return
+    const newStatus = value as EmployeeStatus
+    if (
+      (employee.status === 'ACTIVE' && newStatus === 'INACTIVE') ||
+      (employee.status !== 'ACTIVE' && newStatus === 'ACTIVE')
+    ) {
+      // non-destructive transitions happen immediately
+    } else if (!window.confirm(`Change status to ${newStatus.replace('_', ' ')}?`)) {
+      return
     }
-    return variants[status] || 'default'
+    statusMutation.mutate(
+      { id: employeeId, request: { status: newStatus } },
+      { onError: (err: any) => window.alert(err.message || 'Failed to update status') }
+    )
+  }
+
+  const handleUpload = (file: File | undefined) => {
+    if (!file || !employeeId) return
+    setUploadError(null)
+    const type = file.type.includes('image')
+      ? 'ID_PROOF'
+      : file.type.includes('pdf')
+        ? 'RESUME'
+        : 'OTHER'
+    uploadMutation.mutate(
+      { employeeId, file, documentType: type, documentName: file.name },
+      {
+        onSuccess: () => { if (fileInputRef.current) fileInputRef.current.value = '' },
+        onError: (err: any) => {
+          setUploadError(err.message || 'Upload failed')
+          if (fileInputRef.current) fileInputRef.current.value = ''
+        },
+      }
+    )
+  }
+
+  const handleDownload = async (documentId: number) => {
+    if (!employeeId) return
+    try {
+      const blob = await downloadDocument(employeeId, documentId)
+      const doc = documents?.find((d) => d.id === documentId)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = doc?.originalFilename ?? `document-${documentId}`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err: any) {
+      window.alert(err.message || 'Download failed')
+    }
+  }
+
+  const handleDeleteDoc = (documentId: number, name: string) => {
+    if (!employeeId) return
+    if (window.confirm(`Delete "${name}"? This cannot be undone.`)) {
+      deleteMutation.mutate({ employeeId, documentId })
+    }
   }
 
   return (
@@ -51,74 +147,181 @@ export function EmployeeDetailPage() {
         </Button>
       </div>
 
-      <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
-        {/* Profile */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="lg:col-span-2">
+      {/* Profile header */}
+      <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }}>
+        <Card>
+          <CardContent className="flex flex-col sm:flex-row items-start sm:items-center gap-4 pt-6">
+            <Avatar className="h-20 w-20">
+              <AvatarFallback className="text-2xl bg-primary text-primary-foreground">
+                {employee.firstName[0]}{employee.lastName[0]}
+              </AvatarFallback>
+            </Avatar>
+            <div className="flex-1">
+              <h2 className="text-2xl font-bold">{employee.fullName}</h2>
+              <p className="text-muted-foreground font-mono text-sm">{employee.employeeCode}</p>
+              <div className="flex items-center gap-3 mt-2">
+                <Badge variant={statusVariants[employee.status] || 'default'}>{employee.status}</Badge>
+                <span className="text-sm text-muted-foreground">
+                  {employee.departmentName} • {employee.designationName}
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-muted-foreground">Status:</span>
+              <Select value={employee.status} onValueChange={handleStatusChange}>
+                <SelectTrigger className="w-[160px]" disabled={statusMutation.isPending}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ALL_STATUSES.map((s) => (
+                    <SelectItem key={s} value={s}>{s.replace('_', ' ')}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          </CardContent>
+        </Card>
+      </motion.div>
+
+      <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <TabsList>
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="documents">
+            Documents
+            {documents && documents.length > 0 ? ` (${documents.length})` : ''}
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="overview">
+          <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {/* Contact */}
+            <Card className="lg:col-span-2">
+              <CardHeader><CardTitle>Contact Information</CardTitle></CardHeader>
+              <CardContent>
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="flex items-center gap-2"><Mail className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{employee.email}</span></div>
+                  <div className="flex items-center gap-2"><Phone className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{employee.phone || 'N/A'}</span></div>
+                  <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{[employee.address, employee.city, employee.state].filter(Boolean).join(', ') || 'N/A'}</span></div>
+                  <div className="flex items-center gap-2"><Calendar className="h-4 w-4 text-muted-foreground" /><span className="text-sm">Joined {new Date(employee.dateOfJoining).toLocaleDateString()}</span></div>
+                  <div className="flex items-center gap-2"><Building2 className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{employee.departmentName}</span></div>
+                  <div className="flex items-center gap-2">
+                    <UserRound className="h-4 w-4 text-muted-foreground" />
+                    {employee.reportingManagerId ? (
+                      <Link to={`/employees/${employee.reportingManagerId}`} className="text-sm text-primary hover:underline">
+                        {employee.reportingManagerName || `Manager #${employee.reportingManagerId}`}
+                      </Link>
+                    ) : (
+                      <span className="text-sm">No reporting manager</span>
+                    )}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+
+            {/* Employment */}
+            <Card>
+              <CardHeader><CardTitle>Employment</CardTitle></CardHeader>
+              <CardContent className="space-y-3">
+                <div><p className="text-sm text-muted-foreground">Designation</p><p className="font-medium">{employee.designationName || 'N/A'}</p></div>
+                <div><p className="text-sm text-muted-foreground">Employment Type</p><p className="font-medium">{employee.employmentType || 'N/A'}</p></div>
+                <div><p className="text-sm text-muted-foreground">Basic Salary</p><p className="font-medium">{employee.basicSalary ? `₹${employee.basicSalary.toLocaleString()}` : 'N/A'}</p></div>
+                <div><p className="text-sm text-muted-foreground">Date of Joining</p><p className="font-medium">{new Date(employee.dateOfJoining).toLocaleDateString()}</p></div>
+                <div><p className="text-sm text-muted-foreground">Probation End</p><p className="font-medium">{employee.probationEndDate ? new Date(employee.probationEndDate).toLocaleDateString() : 'N/A'}</p></div>
+              </CardContent>
+            </Card>
+
+            {/* Personal */}
+            <Card className="lg:col-span-3">
+              <CardHeader><CardTitle>Personal Information</CardTitle></CardHeader>
+              <CardContent>
+                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
+                  <div><p className="text-sm text-muted-foreground">Date of Birth</p><p className="font-medium">{employee.dateOfBirth ? new Date(employee.dateOfBirth).toLocaleDateString() : 'N/A'}</p></div>
+                  <div><p className="text-sm text-muted-foreground">Gender</p><p className="font-medium">{employee.gender}</p></div>
+                  <div><p className="text-sm text-muted-foreground">PAN</p><p className="font-medium">{employee.panNumber || 'N/A'}</p></div>
+                  <div><p className="text-sm text-muted-foreground">Aadhaar</p><p className="font-medium">{employee.aadhaarNumber ? '•••• •••• ' + employee.aadhaarNumber.slice(-4) : 'N/A'}</p></div>
+                </div>
+              </CardContent>
+            </Card>
+          </div>
+        </TabsContent>
+
+        <TabsContent value="documents">
           <Card>
             <CardHeader>
-              <div className="flex items-center gap-4">
-                <Avatar className="h-20 w-20">
-                  <AvatarFallback className="text-2xl bg-primary text-primary-foreground">
-                    {employee.firstName[0]}{employee.lastName[0]}
-                  </AvatarFallback>
-                </Avatar>
+              <div className="flex items-center justify-between">
+                <CardTitle>Employee Documents</CardTitle>
                 <div>
-                  <CardTitle className="text-2xl">{employee.fullName}</CardTitle>
-                  <p className="text-muted-foreground">{employee.employeeCode}</p>
-                  <Badge variant={getStatusBadge(employee.status)} className="mt-2">{employee.status}</Badge>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    className="hidden"
+                    onChange={(e) => handleUpload(e.target.files?.[0])}
+                  />
+                  <Button
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={uploadMutation.isPending}
+                  >
+                    {uploadMutation.isPending ? (
+                      <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Uploading...</>
+                    ) : (
+                      <><Upload className="mr-2 h-4 w-4" /> Upload Document</>
+                    )}
+                  </Button>
                 </div>
               </div>
             </CardHeader>
             <CardContent>
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="flex items-center gap-2"><Mail className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{employee.email}</span></div>
-                <div className="flex items-center gap-2"><Phone className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{employee.phone}</span></div>
-                <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{employee.address}, {employee.city}, {employee.state}</span></div>
-                <div className="flex items-center gap-2"><Calendar className="h-4 w-4 text-muted-foreground" /><span className="text-sm">Joined {new Date(employee.dateOfJoining).toLocaleDateString()}</span></div>
-                <div className="flex items-center gap-2"><Building2 className="h-4 w-4 text-muted-foreground" /><span className="text-sm">{employee.departmentName}</span></div>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
+              {uploadError && (
+                <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                  {uploadError}
+                </p>
+              )}
 
-        {/* Employment Details */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
-          <Card>
-            <CardHeader><CardTitle>Employment Details</CardTitle></CardHeader>
-            <CardContent className="space-y-4">
-              <div><p className="text-sm text-muted-foreground">Designation</p><p className="font-medium">{employee.designationName}</p></div>
-              <div><p className="text-sm text-muted-foreground">Employment Type</p><p className="font-medium">{employee.employmentType}</p></div>
-              <div><p className="text-sm text-muted-foreground">Reporting Manager</p><p className="font-medium">{employee.reportingManagerName || 'N/A'}</p></div>
-              <div><p className="text-sm text-muted-foreground">Date of Joining</p><p className="font-medium">{new Date(employee.dateOfJoining).toLocaleDateString()}</p></div>
-              <div><p className="text-sm text-muted-foreground">Salary</p><p className="font-medium">₹{employee.basicSalary.toLocaleString()}</p></div>
+              {documentsLoading ? (
+                <PageLoader message="Loading documents..." />
+              ) : documents && documents.length > 0 ? (
+                <div className="rounded-md border">
+                  <div className="divide-y">
+                    {documents.map((doc) => (
+                      <div key={doc.id} className="flex items-center gap-4 p-4 hover:bg-muted/50">
+                        <div className="rounded-md bg-muted p-2">
+                          <FileText className="h-5 w-5 text-muted-foreground" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium truncate">{doc.documentName || doc.originalFilename}</p>
+                          <p className="text-sm text-muted-foreground">
+                            {doc.documentType} • {formatBytes(doc.fileSize)} • uploaded {new Date(doc.uploadedAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <Button variant="ghost" size="icon" onClick={() => handleDownload(doc.id)} title="Download">
+                          <Download className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="text-destructive"
+                          onClick={() => handleDeleteDoc(doc.id, doc.documentName || doc.originalFilename)}
+                          title="Delete"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-16 gap-2 text-center">
+                  <FileText className="h-10 w-10 text-muted-foreground" />
+                  <p className="text-muted-foreground">No documents uploaded yet</p>
+                  <p className="text-sm text-muted-foreground/70">
+                    Upload resumes, ID proofs, offer letters, or other files for this employee.
+                  </p>
+                </div>
+              )}
             </CardContent>
           </Card>
-        </motion.div>
-
-        {/* Personal */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }} className="lg:col-span-2">
-          <Card>
-            <CardHeader><CardTitle>Personal Information</CardTitle></CardHeader>
-            <CardContent>
-              <div className="grid gap-4 md:grid-cols-2">
-                <div><p className="text-sm text-muted-foreground">Date of Birth</p><p className="font-medium">{employee.dateOfBirth ? new Date(employee.dateOfBirth).toLocaleDateString() : 'N/A'}</p></div>
-                <div><p className="text-sm text-muted-foreground">Gender</p><p className="font-medium">{employee.gender}</p></div>
-              </div>
-            </CardContent>
-          </Card>
-        </motion.div>
-
-        {/* Address */}
-        <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 }}>
-          <Card>
-            <CardHeader><CardTitle>Address</CardTitle></CardHeader>
-            <CardContent className="space-y-2">
-              <p className="font-medium">{employee.address}</p>
-              <p className="text-sm text-muted-foreground">{employee.city}, {employee.state} {employee.pincode}</p>
-            </CardContent>
-          </Card>
-        </motion.div>
-      </div>
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

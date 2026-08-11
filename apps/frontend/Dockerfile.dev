@@ -1,0 +1,20 @@
+# SEMS Frontend — DEVELOPMENT container
+#
+# Runs the Vite dev server with HMR. docker-compose.yml bind-mounts the
+# host source over /app and mounts an anonymous volume over node_modules,
+# so local edits hot-reload inside the container.
+
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Install dependencies (copy lockfiles first for layer caching)
+COPY package.json package-lock.json ./
+RUN npm ci
+
+# Copy the rest of the source
+COPY . .
+
+EXPOSE 5173
+
+CMD ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

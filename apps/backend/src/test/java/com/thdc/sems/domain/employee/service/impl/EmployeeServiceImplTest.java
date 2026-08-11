@@ -1,12 +1,19 @@
 package com.thdc.sems.domain.employee.service.impl;
 
 import com.thdc.sems.application.dto.request.EmployeeCreateRequest;
+import com.thdc.sems.application.dto.response.EmployeeCreateResponse;
 import com.thdc.sems.application.dto.response.EmployeeResponse;
 import com.thdc.sems.application.mapper.EmployeeMapper;
 import com.thdc.sems.domain.common.exception.DuplicateEntityException;
 import com.thdc.sems.domain.common.exception.EntityNotFoundException;
 import com.thdc.sems.domain.employee.model.Employee;
+import com.thdc.sems.domain.employee.repository.DepartmentRepository;
+import com.thdc.sems.domain.employee.repository.DesignationRepository;
 import com.thdc.sems.domain.employee.repository.EmployeeRepository;
+import com.thdc.sems.domain.user.model.Role;
+import com.thdc.sems.domain.user.model.User;
+import com.thdc.sems.domain.user.repository.RoleRepository;
+import com.thdc.sems.domain.user.repository.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -18,6 +25,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDate;
 import java.util.List;
@@ -25,6 +33,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
 
 /**
@@ -41,6 +50,21 @@ class EmployeeServiceImplTest {
 
     @Mock
     private EmployeeMapper employeeMapper;
+
+    @Mock
+    private DepartmentRepository departmentRepository;
+
+    @Mock
+    private DesignationRepository designationRepository;
+
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private RoleRepository roleRepository;
+
+    @Mock
+    private PasswordEncoder passwordEncoder;
 
     @InjectMocks
     private EmployeeServiceImpl employeeService;
@@ -83,19 +107,29 @@ class EmployeeServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should create employee successfully")
+    @DisplayName("Should create employee successfully with user provisioning")
     void createEmployee_Success() {
         when(employeeRepository.existsByEmployeeCode(anyString())).thenReturn(false);
         when(employeeRepository.existsByEmail(anyString())).thenReturn(false);
+        when(userRepository.existsByEmail(anyString())).thenReturn(false);
         when(employeeMapper.toEntity(any(EmployeeCreateRequest.class))).thenReturn(employee);
         when(employeeRepository.save(any(Employee.class))).thenReturn(employee);
         when(employeeMapper.toResponse(any(Employee.class))).thenReturn(employeeResponse);
 
-        EmployeeResponse result = employeeService.createEmployee(createRequest);
+        Role empRole = Role.builder().id(1L).name("EMPLOYEE").build();
+        when(roleRepository.findByName("EMPLOYEE")).thenReturn(Optional.of(empRole));
+        when(passwordEncoder.encode(anyString())).thenReturn("encodedPassword");
+        when(userRepository.save(any(User.class))).thenReturn(User.builder().id(1L).build());
+
+        EmployeeCreateResponse result = employeeService.createEmployee(createRequest);
 
         assertThat(result).isNotNull();
-        assertThat(result.getEmployeeCode()).isEqualTo("EMP0001");
+        assertThat(result.getEmployee()).isNotNull();
+        assertThat(result.getEmployee().getEmployeeCode()).isEqualTo("EMP0001");
+        assertThat(result.getTempPassword()).isNotNull();
+        assertThat(result.getTempPassword()).hasSize(12);
         verify(employeeRepository).save(any(Employee.class));
+        verify(userRepository).save(any(User.class));
     }
 
     @Test
@@ -145,13 +179,13 @@ class EmployeeServiceImplTest {
     }
 
     @Test
-    @DisplayName("Should return paged list of employees")
+    @DisplayName("Should return paged list of non-deleted employees")
     void getAllEmployees_Success() {
         Pageable pageable = PageRequest.of(0, 10);
         List<Employee> employees = List.of(employee);
         Page<Employee> employeePage = new PageImpl<>(employees, pageable, 1);
 
-        when(employeeRepository.findAll(pageable)).thenReturn(employeePage);
+        when(employeeRepository.findByDeletedFalse(pageable)).thenReturn(employeePage);
         when(employeeMapper.toResponseList(any())).thenReturn(List.of(employeeResponse));
 
         var result = employeeService.getAllEmployees(pageable);
@@ -190,6 +224,34 @@ class EmployeeServiceImplTest {
 
         verify(employeeRepository).save(any(Employee.class));
         assertThat(employee.getDeleted()).isTrue();
+    }
+
+    @Test
+    @DisplayName("Should update employee status successfully")
+    void updateStatus_Success() {
+        Employee existingEmployee = Employee.builder()
+            .id(1L)
+            .employeeCode("EMP0001")
+            .status(Employee.EmployeeStatus.ACTIVE)
+            .build();
+
+        when(employeeRepository.findById(1L)).thenReturn(Optional.of(existingEmployee));
+        when(employeeRepository.save(any(Employee.class))).thenReturn(existingEmployee);
+
+        employeeService.updateStatus(1L, "INACTIVE");
+
+        assertThat(existingEmployee.getStatus()).isEqualTo(Employee.EmployeeStatus.INACTIVE);
+        verify(employeeRepository).save(any(Employee.class));
+    }
+
+    @Test
+    @DisplayName("Should throw IllegalArgumentException for invalid status")
+    void updateStatus_InvalidStatus() {
+        when(employeeRepository.findById(1L)).thenReturn(Optional.of(employee));
+
+        assertThatThrownBy(() -> employeeService.updateStatus(1L, "INVALID"))
+            .isInstanceOf(IllegalArgumentException.class)
+            .hasMessageContaining("Invalid employee status");
     }
 
     @Test

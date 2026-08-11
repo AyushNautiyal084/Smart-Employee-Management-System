@@ -1,5 +1,7 @@
 package com.thdc.sems.application.dto.response;
 
+import java.util.List;
+
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
@@ -34,5 +36,6 @@ public class AuthResponse {
         private Long employeeId;
         private String firstName;
         private String lastName;
+        private List<String> roles;
     }
 }

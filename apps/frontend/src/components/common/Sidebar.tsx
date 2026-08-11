@@ -2,6 +2,8 @@ import { Link, useLocation } from 'react-router-dom'
 import {
   LayoutDashboard,
   Users,
+  Building2,
+  Award,
   Clock,
   CalendarDays,
   FileBarChart,
@@ -10,14 +12,14 @@ import {
   Bell,
   ChevronLeft,
   ChevronRight,
-  User
+  PartyPopper,
 } from 'lucide-react'
+import { useUnreadNotificationCount } from '@/hooks/useNotifications'
 import { useAuthStore } from '@/stores/authStore'
 import { useThemeStore } from '@/stores/themeStore'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { cn } from '@/lib/utils'
-import { useState } from 'react'
 
 interface SidebarProps {
   collapsed?: boolean
@@ -27,8 +29,13 @@ interface SidebarProps {
 const navigation = [
   { name: 'Dashboard', href: '/dashboard', icon: LayoutDashboard },
   { name: 'Employees', href: '/employees', icon: Users },
+  { name: 'Departments', href: '/departments', icon: Building2 },
+  { name: 'Designations', href: '/designations', icon: Award },
   { name: 'Attendance', href: '/attendance', icon: Clock },
   { name: 'Leave Management', href: '/leave', icon: CalendarDays },
+  { name: 'Leave Calendar', href: '/leave/calendar', icon: CalendarDays },
+  { name: 'Holidays', href: '/leave/holidays', icon: PartyPopper },
+  { name: 'Notifications', href: '/notifications', icon: Bell },
   { name: 'Reports', href: '/reports', icon: FileBarChart },
   { name: 'Settings', href: '/settings', icon: Settings },
 ]
@@ -37,6 +44,7 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
   const location = useLocation()
   const { user, logout } = useAuthStore()
   const { theme, toggleTheme } = useThemeStore()
+  const { data: unreadCount } = useUnreadNotificationCount()
 
   return (
     <aside
@@ -69,6 +77,7 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
       <nav className="flex-1 p-2 space-y-1">
         {navigation.map((item) => {
           const isActive = location.pathname === item.href || location.pathname.startsWith(item.href + '/')
+          const showBadge = !collapsed && item.name === 'Notifications' && (unreadCount ?? 0) > 0
           return (
             <Link
               key={item.name}
@@ -81,7 +90,14 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
               )}
             >
               <item.icon className="h-5 w-5 flex-shrink-0" />
-              {!collapsed && <span className="truncate">{item.name}</span>}
+              {!collapsed && (
+                <span className="flex-1 truncate">{item.name}</span>
+              )}
+              {showBadge && (
+                <span className="h-5 min-w-[1.25rem] flex items-center justify-center rounded-full bg-destructive text-destructive-foreground text-[10px] font-bold px-1">
+                  {(unreadCount ?? 0) > 99 ? '99+' : unreadCount}
+                </span>
+              )}
             </Link>
           )
         })}
@@ -107,11 +123,6 @@ export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {
           <div className="flex items-center gap-2 mt-3">
             <Button variant="ghost" size="icon" onClick={toggleTheme}>
               {theme === 'dark' ? '☀️' : theme === 'light' ? '🌙' : '💻'}
-            </Button>
-            <Button variant="ghost" size="icon" asChild>
-              <Link to="/notifications">
-                <Bell className="h-4 w-4" />
-              </Link>
             </Button>
             <Button variant="ghost" size="icon" onClick={logout}>
               <LogOut className="h-4 w-4" />

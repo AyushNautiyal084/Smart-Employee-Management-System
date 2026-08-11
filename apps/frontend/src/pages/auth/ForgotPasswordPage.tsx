@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { motion } from 'motion/react'
 import { useState } from 'react'
+import { apiClient } from '@/services/api'
 
 const forgotPasswordSchema = z.object({
   email: z.string().email('Invalid email address'),
@@ -19,6 +20,7 @@ type ForgotPasswordFormData = z.infer<typeof forgotPasswordSchema>
 export function ForgotPasswordPage() {
   const navigate = useNavigate()
   const [isSubmitted, setIsSubmitted] = useState(false)
+  const [error, setError] = useState<string | null>(null)
 
   const {
     register,
@@ -29,8 +31,13 @@ export function ForgotPasswordPage() {
   })
 
   const onSubmit = async (data: ForgotPasswordFormData) => {
-    // API call will go here
-    setIsSubmitted(true)
+    try {
+      setError(null)
+      await apiClient.forgotPassword(data.email)
+      setIsSubmitted(true)
+    } catch (err: any) {
+      setError(err?.message || 'Failed to send reset link. Please try again.')
+    }
   }
 
   return (
@@ -71,6 +78,11 @@ export function ForgotPasswordPage() {
           ) : (
             <form onSubmit={handleSubmit(onSubmit)}>
               <CardContent className="space-y-4">
+                {error && (
+                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm">
+                    {error}
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="email">Email</Label>
                   <Input

@@ -39,9 +39,6 @@ public class PasswordResetService {
 
         // Always return success to prevent email enumeration
         userRepository.findByEmail(email).ifPresent(user -> {
-            // Invalidate any existing tokens for this user
-            tokenRepository.findByToken(UUID.randomUUID().toString()); // ensure table access works
-
             // Generate new token
             PasswordResetToken resetToken = PasswordResetToken.builder()
                 .token(UUID.randomUUID().toString())

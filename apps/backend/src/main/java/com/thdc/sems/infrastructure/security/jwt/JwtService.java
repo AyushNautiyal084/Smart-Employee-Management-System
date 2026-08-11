@@ -16,7 +16,7 @@ import java.util.function.Function;
 
 /**
  * JWT Service for token generation, validation, and parsing.
- * Implements secure JWT handling with RS256 signing.
+ * Implements secure JWT handling with HMAC-SHA256 (HS256) signing.
  *
  * @author SEMS Team
  * @version 1.0.0

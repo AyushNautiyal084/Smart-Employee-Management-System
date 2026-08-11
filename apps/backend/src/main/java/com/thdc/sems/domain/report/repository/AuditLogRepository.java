@@ -89,4 +89,22 @@ public interface AuditLogRepository extends JpaRepository<AuditLog, Long>, JpaSp
            "AND al.action IN ('LOGIN', 'LOGOUT', 'LOGIN_FAILED') " +
            "ORDER BY al.timestamp DESC LIMIT :limit")
     List<AuditLog> findRecentLoginActivities(@Param("userId") Long userId, @Param("limit") int limit);
+
+    /**
+     * Finds the most recent audit log entries globally, ordered by timestamp descending.
+     */
+    @Query("SELECT al FROM AuditLog al ORDER BY al.timestamp DESC LIMIT :limit")
+    List<AuditLog> findTopNRecentActivity(@Param("limit") int limit);
+
+    /**
+     * Finds recent activity for a set of user IDs (manager's reportees + self).
+     */
+    @Query("SELECT al FROM AuditLog al WHERE al.userId IN :userIds ORDER BY al.timestamp DESC LIMIT :limit")
+    List<AuditLog> findTopNRecentActivityByUserIds(@Param("userIds") List<Long> userIds, @Param("limit") int limit);
+
+    /**
+     * Finds recent activity for a set of employee IDs (manager's reportees).
+     */
+    @Query("SELECT al FROM AuditLog al WHERE al.employeeId IN :employeeIds ORDER BY al.timestamp DESC LIMIT :limit")
+    List<AuditLog> findTopNRecentActivityByEmployeeIds(@Param("employeeIds") List<Long> employeeIds, @Param("limit") int limit);
 }

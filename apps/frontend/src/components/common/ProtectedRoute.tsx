@@ -26,5 +26,16 @@ export function ProtectedRoute({
     return <Navigate to="/login" state={{ from: location }} replace />
   }
 
+  // Role-based access control — redirect to dashboard when the user lacks any required role
+  if (requiredRoles?.length && !requiredRoles.some((r) => (user.roles ?? []).includes(r))) {
+    return <Navigate to="/dashboard" state={{ from: location }} replace />
+  }
+
+  // Permission-based access control — permissions are not modeled on the user yet,
+  // so this is reserved for future use once they are added to the auth response.
+  if (requiredPermissions?.length) {
+    // TODO: enforce once permissions are added to the User type
+  }
+
   return <>{children}</>
 }

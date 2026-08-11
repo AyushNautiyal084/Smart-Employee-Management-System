@@ -49,20 +49,20 @@ public class RoleController {
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ApiResponse<Role>> createRole(@RequestBody RoleCreateRequest request) {
-        if (roleRepository.existsByName(request.getName())) {
-            throw new DuplicateEntityException("Role", "name", request.getName());
+        if (roleRepository.existsByName(request.name())) {
+            throw new DuplicateEntityException("Role", "name", request.name());
         }
 
         Role role = Role.builder()
-            .name(request.getName())
-            .description(request.getDescription())
+            .name(request.name())
+            .description(request.description())
             .active(true)
             .build();
 
-        if (request.getPermissionNames() != null && !request.getPermissionNames().isEmpty()) {
+        if (request.permissionNames() != null && !request.permissionNames().isEmpty()) {
             Set<com.thdc.sems.domain.user.model.Permission> permissions =
                 new java.util.HashSet<>(permissionRepository.findAllById(
-                    request.getPermissionNames().stream()
+                    request.permissionNames().stream()
                         .map(name -> permissionRepository.findByName(name)
                             .orElse(null))
                         .filter(java.util.Objects::nonNull)
@@ -84,11 +84,11 @@ public class RoleController {
         Role role = roleRepository.findByName(name)
             .orElseThrow(() -> new EntityNotFoundException("Role", name));
 
-        if (request.getDescription() != null) {
-            role.setDescription(request.getDescription());
+        if (request.description() != null) {
+            role.setDescription(request.description());
         }
-        if (request.getActive() != null) {
-            role.setActive(request.getActive());
+        if (request.active() != null) {
+            role.setActive(request.active());
         }
 
         Role saved = roleRepository.save(role);

@@ -1,6 +1,7 @@
 package com.thdc.sems.domain.employee.service;
 
 import com.thdc.sems.application.dto.request.EmployeeCreateRequest;
+import com.thdc.sems.application.dto.response.EmployeeCreateResponse;
 import com.thdc.sems.application.dto.response.EmployeeResponse;
 import com.thdc.sems.application.dto.response.PagedResponse;
 import org.springframework.data.domain.Pageable;
@@ -21,7 +22,7 @@ public interface EmployeeService {
      * @param request the employee creation request
      * @return the created employee response
      */
-    EmployeeResponse createEmployee(EmployeeCreateRequest request);
+    EmployeeCreateResponse createEmployee(EmployeeCreateRequest request);
 
     /**
      * Updates an existing employee.
@@ -55,6 +56,23 @@ public interface EmployeeService {
      * @return paged response of employees
      */
     PagedResponse<EmployeeResponse> getAllEmployees(Pageable pageable);
+
+    /**
+     * Gets employees filtered by any combination of optional criteria.
+     * When no filter is supplied, behaves identically to {@link #getAllEmployees}.
+     *
+     * @param search         term matched against name, code, or email
+     * @param departmentId   filter by department
+     * @param designationId  filter by designation
+     * @param status         filter by employment status
+     * @param employmentType filter by employment type
+     * @param managerId      filter by reporting manager
+     * @param pageable       pagination information
+     * @return paged response of matching employees
+     */
+    PagedResponse<EmployeeResponse> getFilteredEmployees(
+            String search, Long departmentId, Long designationId,
+            String status, String employmentType, Long managerId, Pageable pageable);
 
     /**
      * Searches employees by name or code.
@@ -127,4 +145,22 @@ public interface EmployeeService {
      * @return true if exists
      */
     boolean existsByEmail(String email);
+
+    /**
+     * Returns employees who are potential managers (have direct reports or
+     * hold a managerial designation).
+     *
+     * @return list of potential managers
+     */
+    List<EmployeeResponse> getPotentialManagers();
+
+    /**
+     * Updates the status of an employee with transition validation.
+     *
+     * @param id     the employee ID
+     * @param status the new status value
+     * @throws IllegalArgumentException if status is invalid
+     * @throws BusinessRuleViolationException if the transition is not allowed
+     */
+    void updateStatus(Long id, String status);
 }

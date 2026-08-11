@@ -120,11 +120,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   fetchEmployees: () => {
     set({ isLoading: true })
     setTimeout(() => {
-      set(state => ({
+      set({
         employees: DEMO_EMPLOYEES,
         totalElements: DEMO_EMPLOYEES.length,
         isLoading: false,
-      }))
+      })
     }, 300)
   },
 

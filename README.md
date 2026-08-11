@@ -81,30 +81,40 @@ SEMS is a production-ready, full-stack employee management system featuring:
 - Node.js 20+
 - Python 3.11+
 
-### Running with Docker
+### Running with Docker (recommended)
 
 ```bash
 # Clone the repository
 git clone https://github.com/thdc/sems.git
 cd sems
 
+# Copy and configure environment variables (defaults work for local dev)
+cp .env.example .env
+
 # Start all services
-docker-compose up -d
+docker compose up -d --build
 
 # View logs
-docker-compose logs -f backend
+docker compose logs -f backend
+
+# Check service health
+docker compose ps
 ```
 
-### Running Locally
+This starts PostgreSQL, Redis, Spring Boot backend, React frontend (Vite),
+and the AI face-recognition service. The seed script creates a default
+admin user — login with `admin` / `Admin@123`.
+
+### Running services individually (without Docker)
 
 #### Backend
 ```bash
 cd apps/backend
 
-# Start PostgreSQL and Redis
-docker-compose up -d postgres redis
+# Start PostgreSQL and Redis via Docker
+docker compose up -d postgres redis
 
-# Run the application
+# Run the application (requires JDK 21)
 ./mvnw spring-boot:run
 ```
 
@@ -171,7 +181,8 @@ sems/
 │   │   │   │       ├── db/migration/   # Flyway Migrations
 │   │   │   │       └── application.yml # Configuration
 │   │   │   └── test/                   # Tests
-│   │   ├── Dockerfile
+│   │   ├── Dockerfile                  # Prod (multi-stage)
+│   │   ├── .dockerignore
 │   │   └── pom.xml
 │   │
 │   ├── frontend/                # React Frontend
@@ -183,7 +194,10 @@ sems/
 │   │   │   ├── stores/          # State Management
 │   │   │   ├── types/           # TypeScript Types
 │   │   │   └── utils/           # Utility Functions
-│   │   ├── Dockerfile
+│   │   ├── Dockerfile           # Prod (multi-stage: node → nginx)
+│   │   ├── Dockerfile.dev       # Dev (Vite dev server + HMR)
+│   │   ├── nginx.conf           # SPA static-server config
+│   │   ├── .dockerignore
 │   │   └── package.json
 │   │
 │   └── ai-service/              # Python AI Service
@@ -195,13 +209,28 @@ sems/
 │       ├── Dockerfile
 │       └── requirements.txt
 │
+├── infrastructure/
+│   ├── nginx/
+│   │   ├── nginx.conf           # API gateway (edge) config
+│   │   └── ssl/                 # TLS certs (git-ignored)
+│   ├── postgres/
+│   │   └── init.sql             # Idempotent DB init script
+│   └── redis/
+│       └── redis.conf           # AOF + maxmemory + eviction
+│
+├── docs/
+│   └── deployment/
+│       └── DOCKER.md            # Full deployment guide
+│
 ├── .github/
 │   └── workflows/               # GitHub Actions
 │       ├── backend.yml
 │       ├── frontend.yml
 │       └── ai.yml
 │
-├── docker-compose.yml           # Docker Compose
+├── .env.example                 # All deployment env vars (copy → .env)
+├── docker-compose.yml           # Local development
+├── docker-compose.prod.yml      # Production (nginx gateway, secrets required)
 └── README.md
 ```
 
@@ -250,29 +279,22 @@ sems/
 
 ## Environment Variables
 
-### Backend
-```env
-# Database
-DB_HOST=localhost
-DB_PORT=5432
-DB_NAME=sems_db
-DB_USERNAME=sems_user
-DB_PASSWORD=sems_password
+See [`.env.example`](.env.example) for the full reference. Copy it to `.env`
+and fill in real values before starting Docker:
 
-# Redis
-REDIS_HOST=localhost
-REDIS_PORT=6379
-REDIS_PASSWORD=
-
-# JWT
-JWT_SECRET=your-256-bit-secret-key
-
-# Mail
-MAIL_HOST=smtp.gmail.com
-MAIL_PORT=587
-MAIL_USERNAME=your-email@gmail.com
-MAIL_PASSWORD=your-app-password
+```bash
+cp .env.example .env
 ```
+
+Key variables:
+
+| Variable | Purpose |
+|---|---|
+| `POSTGRES_PASSWORD` | Database password (required in prod) |
+| `REDIS_PASSWORD` | Cache/session auth (required in prod) |
+| `JWT_SECRET` | ≥ 32 random bytes for HS256 (`openssl rand -base64 48`) |
+| `CORS_ORIGINS` | Public frontend origin(s) |
+| `VITE_API_BASE_URL` | API path baked into frontend build (default `/api/v1`) |
 
 ## Testing
 
@@ -294,12 +316,22 @@ cd apps/backend
 
 ### Production Deployment
 ```bash
-# Build production images
-docker-compose -f docker-compose.prod.yml build
+# 1. Configure secrets
+cp .env.example .env
+nano .env   # fill in all REQUIRED values
 
-# Deploy to production
-docker-compose -f docker-compose.prod.yml up -d
+# 2. Build and start the full stack
+docker compose -f docker-compose.prod.yml up -d --build
+
+# 3. Verify all services are healthy
+docker compose -f docker-compose.prod.yml ps
+
+# 4. View logs
+docker compose -f docker-compose.prod.yml logs -f
 ```
+
+For TLS setup, data backups, resource tuning, and troubleshooting see
+[docs/deployment/DOCKER.md](docs/deployment/DOCKER.md).
 
 ## Contributing
 

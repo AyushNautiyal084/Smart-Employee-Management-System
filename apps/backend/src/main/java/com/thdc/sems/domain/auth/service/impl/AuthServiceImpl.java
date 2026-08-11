@@ -201,6 +201,7 @@ public class AuthServiceImpl implements AuthService {
             .username(user.getUsername())
             .email(user.getEmail())
             .employeeId(user.getEmployeeId())
+            .roles(user.getRoles().stream().map(com.thdc.sems.domain.user.model.Role::getName).toList())
             .build();
     }
 }

@@ -1,0 +1,238 @@
+# =====================================================================
+# SEMS — docker-compose.prod.yml  (PRODUCTION)
+#
+# The entire stack behind a single nginx gateway. Only port 80/443 is
+# exposed; every other service is internal-only.
+#
+#   1. Copy .env.example → .env and fill in real secrets.
+#   2. docker compose -f docker-compose.prod.yml up -d --build
+#   3. docker compose -f docker-compose.prod.yml logs -f
+#
+# Secrets are required — compose refuses to start without them.
+# =====================================================================
+
+name: sems-prod
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+
+  # ------------------------------------------------------------------
+  # PostgreSQL 16  (internal)
+  # ------------------------------------------------------------------
+  postgres:
+    image: postgres:16-alpine
+    container_name: sems-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB:       ${POSTGRES_DB:?Set POSTGRES_DB in .env}
+      POSTGRES_USER:     ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATA:            /var/lib/postgresql/data/pgdata
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout:  5s
+      retries:  5
+      start_period: 15s
+    # Production tuning (keep modest for a single-node compose deployment).
+    # Adjust shared_buffers to 25% of container RAM for >2 GB hosts.
+    deploy:
+      resources:
+        limits:  { cpus: "1.0",  memory: 512M }
+        reservations: { memory: 256M }
+    logging: *default-logging
+    networks: [sems-network]
+
+  # ------------------------------------------------------------------
+  # Redis 7  (internal — cache + session store)
+  # ------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: sems-redis
+    restart: unless-stopped
+    command:
+      - redis-server
+      - /usr/local/etc/redis/redis.conf
+      - --requirepass
+      - ${REDIS_PASSWORD:?Set REDIS_PASSWORD in .env}
+    volumes:
+      - redis_data:/data
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
+    healthcheck:
+      # $$REDIS_PASSWORD is expanded inside the container (same env var
+      # passed into the service).
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout:  5s
+      retries:  5
+    deploy:
+      resources:
+        limits:  { cpus: "0.5",  memory: 256M }
+        reservations: { memory: 128M }
+    logging: *default-logging
+    networks: [sems-network]
+
+  # ------------------------------------------------------------------
+  # Spring Boot Backend  (internal)
+  # ------------------------------------------------------------------
+  backend:
+    build:
+      context: ./apps/backend
+      dockerfile: Dockerfile
+    container_name: sems-backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_HOST:           postgres
+      DB_PORT:           5432
+      DB_NAME:           ${POSTGRES_DB}
+      DB_USERNAME:       ${POSTGRES_USER}
+      DB_PASSWORD:       ${POSTGRES_PASSWORD}
+      REDIS_HOST:        redis
+      REDIS_PORT:        6379
+      REDIS_PASSWORD:    ${REDIS_PASSWORD}
+      JWT_SECRET:        ${JWT_SECRET:?Set a 256-bit JWT_SECRET in .env}
+      SERVER_PORT:       8080
+      CORS_ORIGINS:      ${CORS_ORIGINS:-https://sems.thdc.co.in}
+      MAIL_HOST:         ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT:         ${MAIL_PORT:-587}
+      MAIL_USERNAME:     ${MAIL_USERNAME:-}
+      MAIL_PASSWORD:     ${MAIL_PASSWORD:-}
+      JAVA_OPTS:         ${JAVA_OPTS:--Xms512m -Xmx1024m -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:+HeapDumpOnOutOfMemoryError}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
+    volumes:
+      - backend_logs:/app/logs
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health | grep -q UP"]
+      interval: 30s
+      timeout:  5s
+      retries:  5
+      start_period: 60s
+    deploy:
+      resources:
+        limits:  { cpus: "2.0",  memory: 1024M }
+        reservations: { memory: 512M }
+    logging: *default-logging
+    networks: [sems-network]
+
+  # ------------------------------------------------------------------
+  # React Frontend  (internal — static SPA served by nginx)
+  # ------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./apps/frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api/v1}
+    container_name: sems-frontend
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 30s
+      timeout:  3s
+      retries:  3
+      start_period: 5s
+    deploy:
+      resources:
+        limits:  { cpus: "0.25", memory: 64M }
+        reservations: { memory: 32M }
+    logging: *default-logging
+    networks: [sems-network]
+
+  # ------------------------------------------------------------------
+  # AI Face-Recognition Service  (internal)
+  # ------------------------------------------------------------------
+  ai-service:
+    build:
+      context: ./apps/ai-service
+      dockerfile: Dockerfile
+    container_name: sems-ai-service
+    restart: unless-stopped
+    environment:
+      ENVIRONMENT:      production
+      EMBED_ENGINE:     ${AI_EMBED_ENGINE:-insightface}
+      LOG_LEVEL:        ${AI_LOG_LEVEL:-INFO}
+      LOG_JSON:         "true"
+      STORAGE_PATH:     /app/data/faces.json
+      API_KEYS:         ${AI_API_KEYS:-}
+    volumes:
+      - ai_models:/app/models
+      - ai_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live',timeout=3)\""]
+      interval: 30s
+      timeout:  5s
+      retries:  3
+      start_period: 60s
+    deploy:
+      resources:
+        limits:  { cpus: "2.0",  memory: 2048M }
+        reservations: { memory: 512M }
+    logging: *default-logging
+    networks: [sems-network]
+
+  # ------------------------------------------------------------------
+  # nginx — edge gateway (ONLY public service)
+  #
+  #  :80  → HTTP  (serves SPA + proxies /api, /ai, /actuator)
+  #  :443 → HTTPS (see TLS block in nginx.conf)
+  # ------------------------------------------------------------------
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: sems-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./infrastructure/nginx/ssl:/etc/nginx/ssl:ro
+    depends_on:
+      backend:   { condition: service_healthy }
+      frontend:  { condition: service_healthy }
+      ai-service:{ condition: service_healthy }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz >/dev/null || exit 1"]
+      interval: 15s
+      timeout:  5s
+      retries:  3
+    deploy:
+      resources:
+        limits:  { cpus: "0.25", memory: 64M }
+        reservations: { memory: 16M }
+    logging: *default-logging
+    networks: [sems-network]
+
+# =====================================================================
+# Volumes
+# =====================================================================
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  ai_models:
+    driver: local
+  ai_data:
+    driver: local
+  backend_logs:
+    driver: local
+
+# =====================================================================
+# Network — internal bridge, nothing exposed except via nginx
+# =====================================================================
+networks:
+  sems-network:
+    driver: bridge
+    internal: false   # set true if you want all ports truly internal;
+                      # nginx still needs host port mapping via `ports:`.

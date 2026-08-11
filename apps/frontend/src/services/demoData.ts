@@ -280,17 +280,39 @@ export const DEMO_LEAVE_BALANCES: LeaveBalance[] = [
 ]
 
 // ============================================
-// Dashboard stats
+// Dashboard stats (org-wide, matches DashboardStats type)
 // ============================================
 export const DEMO_DASHBOARD_STATS = {
   totalEmployees: 50,
+  activeEmployees: 45,
   presentToday: 38,
-  onLeave: 5,
-  newHires: 12,
-  attendanceRate: 76,
-  pendingLeaves: 4,
-  departmentCount: 8,
-  activeProjects: 15,
+  absentToday: 5,
+  onLeaveToday: 5,
+  attendanceRate: 84.4,
+  pendingApprovals: 4,
+  newHiresThisMonth: 3,
+  departmentsCount: 8,
+  averageWorkingHours: 8.2,
+}
+
+export const DEMO_MANAGER_DASHBOARD_STATS = {
+  teamSize: 8,
+  presentToday: 6,
+  onLeaveToday: 1,
+  pendingApprovals: 2,
+  teamAttendanceRate: 75.0,
+  lateToday: 1,
+  leaveDaysThisMonth: 5,
+}
+
+export const DEMO_MY_DASHBOARD_STATS = {
+  totalLeaveBalance: 40,
+  presentDays: 12,
+  leaveDays: 1,
+  lateDays: 1,
+  pendingMyLeaves: 1,
+  workingHoursThisMonth: 96.5,
+  attendanceRate: 92.3,
 }
 
 // ============================================
@@ -305,12 +327,115 @@ export const DEMO_NOTIFICATIONS = [
 ]
 
 // ============================================
-// Recent activity for dashboard
+// Recent activity for dashboard (matches DashboardActivityItem)
 // ============================================
 export const DEMO_RECENT_ACTIVITY = [
-  { id: 1, action: 'Employee Added', description: 'Jignesh Ahlawat joined Engineering', time: '2 hours ago', icon: 'user-plus' },
-  { id: 2, action: 'Leave Approved', description: 'Rohan Mishra approved for Aug 15-20', time: '4 hours ago', icon: 'check-circle' },
-  { id: 3, action: 'Attendance Marked', description: '38 employees present today', time: '6 hours ago', icon: 'clock' },
-  { id: 4, action: 'Policy Updated', description: 'Leave policy revised for 2026', time: '1 day ago', icon: 'file-text' },
-  { id: 5, action: 'Employee Reactivated', description: 'Meera Nair reactivated from leave', time: '2 days ago', icon: 'user-check' },
+  { id: 1, action: 'CREATE', description: 'Jignesh Ahlawat joined Engineering', module: 'Employee', userName: 'admin', timestamp: new Date(Date.now() - 7200000).toISOString(), iconName: 'user-plus', color: 'primary' },
+  { id: 2, action: 'APPROVE', description: 'Rohan Mishra approved for Aug 15-20', module: 'Leave', userName: 'hr', timestamp: new Date(Date.now() - 14400000).toISOString(), iconName: 'check-circle', color: 'success' },
+  { id: 3, action: 'UPDATE', description: 'Attendance policy updated for shift timing', module: 'Attendance', userName: 'admin', timestamp: new Date(Date.now() - 21600000).toISOString(), iconName: 'clock', color: 'primary' },
+  { id: 4, action: 'UPDATE', description: 'Leave policy revised for 2026', module: 'Policy', userName: 'hr', timestamp: new Date(Date.now() - 86400000).toISOString(), iconName: 'file-text', color: 'primary' },
+  { id: 5, action: 'UPDATE', description: 'Meera Nair reactivated from leave', module: 'Employee', userName: 'hr', timestamp: new Date(Date.now() - 172800000).toISOString(), iconName: 'user-check', color: 'success' },
 ]
+
+// ============================================
+// Attendance analytics (matches AttendanceAnalytics type)
+// ============================================
+function generateAttendanceAnalyticsDemo() {
+  const now = new Date()
+  const from = new Date(now)
+  from.setDate(from.getDate() - 29)
+
+  const daily = []
+  const counts = { present: 0, absent: 0, late: 0, halfDay: 0, onLeave: 0, workFromHome: 0 }
+
+  for (let i = 0; i < 30; i++) {
+    const d = new Date(from)
+    d.setDate(d.getDate() + i)
+    const dayOfWeek = d.getDay()
+    if (dayOfWeek === 0 || dayOfWeek === 6) continue
+
+    const present = 30 + Math.floor(Math.random() * 8)
+    const late = Math.floor(Math.random() * 3)
+    const halfDay = Math.floor(Math.random() * 2)
+    const onLeave = 2 + Math.floor(Math.random() * 4)
+    const absent = 45 - present - late - halfDay - onLeave
+    const wfh = Math.floor(Math.random() * 2)
+
+    counts.present += present
+    counts.absent += absent
+    counts.late += late
+    counts.halfDay += halfDay
+    counts.onLeave += onLeave
+    counts.workFromHome += wfh
+
+    daily.push({
+      date: d.toISOString().split('T')[0],
+      present,
+      absent,
+      late,
+      halfDay,
+      onLeave,
+      workFromHome: wfh,
+    })
+  }
+
+  const total = counts.present + counts.absent + counts.late + counts.halfDay + counts.onLeave + counts.workFromHome
+  const presentLike = counts.present + counts.late + counts.halfDay + counts.workFromHome
+
+  return {
+    from: from.toISOString().split('T')[0],
+    to: now.toISOString().split('T')[0],
+    daily,
+    summary: {
+      totalRecords: total,
+      present: counts.present,
+      absent: counts.absent,
+      late: counts.late,
+      halfDay: counts.halfDay,
+      onLeave: counts.onLeave,
+      workFromHome: counts.workFromHome,
+      attendanceRate: total > 0 ? Math.round(presentLike * 1000 / total) / 10 : 0,
+      totalWorkingHours: Math.round(presentLike * 8.2 * 10) / 10,
+    },
+    byStatus: [
+      { status: 'PRESENT', count: counts.present },
+      { status: 'ABSENT', count: counts.absent },
+      { status: 'LATE', count: counts.late },
+      { status: 'HALF_DAY', count: counts.halfDay },
+      { status: 'ON_LEAVE', count: counts.onLeave },
+      { status: 'WORK_FROM_HOME', count: counts.workFromHome },
+    ],
+  }
+}
+
+export const DEMO_ATTENDANCE_ANALYTICS = generateAttendanceAnalyticsDemo()
+
+// ============================================
+// Leave analytics (matches LeaveAnalytics type)
+// ============================================
+export const DEMO_LEAVE_ANALYTICS = {
+  byType: [
+    { type: 'CL', label: 'Casual Leave', days: 12 },
+    { type: 'SL', label: 'Sick Leave', days: 7 },
+    { type: 'PL', label: 'Privilege Leave', days: 5 },
+    { type: 'EL', label: 'Earned Leave', days: 3 },
+    { type: 'ML', label: 'Maternity Leave', days: 1 },
+  ],
+  byMonth: [
+    { month: 1, monthLabel: 'January', days: 8 },
+    { month: 2, monthLabel: 'February', days: 6 },
+    { month: 3, monthLabel: 'March', days: 10 },
+    { month: 4, monthLabel: 'April', days: 4 },
+    { month: 5, monthLabel: 'May', days: 3 },
+    { month: 6, monthLabel: 'June', days: 5 },
+    { month: 7, monthLabel: 'July', days: 6 },
+    { month: 8, monthLabel: 'August', days: 3 },
+  ],
+  byDepartment: [
+    { name: 'Engineering', approvedDays: 8, pendingDays: 3 },
+    { name: 'Human Resources', approvedDays: 4, pendingDays: 1 },
+    { name: 'Finance', approvedDays: 6, pendingDays: 2 },
+    { name: 'Operations', approvedDays: 5, pendingDays: 1 },
+    { name: 'Marketing', approvedDays: 3, pendingDays: 2 },
+  ],
+}

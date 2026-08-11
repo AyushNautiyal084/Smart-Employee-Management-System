@@ -1,154 +1,186 @@
-version: '3.9'
+# =====================================================================
+# SEMS — docker-compose.yml  (LOCAL DEVELOPMENT)
+#
+# Starts the full stack for local development:
+#   postgres  :5432   (Flyway migrations + V2 seed on first run)
+#   redis     :6379   (cache + session store)
+#   backend   :8080   (Spring Boot, hot-reload via devtools)
+#   frontend  :5173   (Vite dev server, HMR)
+#   ai-service:8000   (FastAPI face-recognition, fake engine for dev)
+#
+#   docker compose up -d --build
+#   docker compose logs -f backend
+#
+# The backend runs with `SPRING_PROFILES_ACTIVE: prod` so Flyway
+# migrations execute and the seed user (Admin@123) is created.
+# =====================================================================
+
+name: sems-dev
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
 
 services:
-  # PostgreSQL Database
+
+  # ------------------------------------------------------------------
+  # PostgreSQL 16
+  # ------------------------------------------------------------------
   postgres:
     image: postgres:16-alpine
-    container_name: sems-postgres
+    container_name: sems-postgres-dev
     restart: unless-stopped
     environment:
-      POSTGRES_DB: sems_db
-      POSTGRES_USER: sems_user
-      POSTGRES_PASSWORD: sems_password
-      PGDATA: /var/lib/postgresql/data/pgdata
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
-      - ./init-scripts:/docker-entrypoint-initdb.d:ro
+      POSTGRES_DB:       ${POSTGRES_DB:-sems_db}
+      POSTGRES_USER:     ${POSTGRES_USER:-sems_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-sems_password}
+      PGDATA:            /var/lib/postgresql/data/pgdata
     ports:
       - "5432:5432"
-    networks:
-      - sems-network
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U sems_user -d sems_db"]
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 30s
+      timeout:  5s
+      retries:  5
+      start_period: 10s
+    logging: *default-logging
+    networks: [sems-network]
 
-  # Redis Cache
+  # ------------------------------------------------------------------
+  # Redis 7 (cache + Spring Session)
+  # ------------------------------------------------------------------
   redis:
     image: redis:7-alpine
-    container_name: sems-redis
+    container_name: sems-redis-dev
     restart: unless-stopped
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    command: ["redis-server", "/usr/local/etc/redis/redis.conf"]
     volumes:
       - redis_data:/data
+      - ./infrastructure/redis/redis.conf:/usr/local/etc/redis/redis.conf:ro
     ports:
       - "6379:6379"
-    networks:
-      - sems-network
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
-      timeout: 5s
-      retries: 5
+      timeout:  5s
+      retries:  5
+    logging: *default-logging
+    networks: [sems-network]
 
+  # ------------------------------------------------------------------
   # Spring Boot Backend
+  # ------------------------------------------------------------------
   backend:
     build:
       context: ./apps/backend
       dockerfile: Dockerfile
-    container_name: sems-backend
+    container_name: sems-backend-dev
     restart: unless-stopped
     environment:
       SPRING_PROFILES_ACTIVE: prod
-      DB_HOST: postgres
-      DB_PORT: 5432
-      DB_NAME: sems_db
-      DB_USERNAME: sems_user
-      DB_PASSWORD: sems_password
-      REDIS_HOST: redis
-      REDIS_PORT: 6379
-      JWT_SECRET: your-256-bit-secret-key-here-must-be-at-least-256-bits-long-for-hmac-sha256
-      SERVER_PORT: 8080
-      CORS_ORIGINS: http://localhost:3000,http://localhost:5173
-      MAIL_HOST: smtp.gmail.com
-      MAIL_PORT: 587
-      MAIL_USERNAME: ${MAIL_USERNAME}
-      MAIL_PASSWORD: ${MAIL_PASSWORD}
-      JAVA_OPTS: -Xms512m -Xmx1024m -XX:+UseG1GC
+      DB_HOST:           postgres
+      DB_PORT:           5432
+      DB_NAME:           ${POSTGRES_DB:-sems_db}
+      DB_USERNAME:       ${POSTGRES_USER:-sems_user}
+      DB_PASSWORD:       ${POSTGRES_PASSWORD:-sems_password}
+      REDIS_HOST:        redis
+      REDIS_PORT:        6379
+      JWT_SECRET:        ${JWT_SECRET:-your-256-bit-secret-key-here-must-be-at-least-256-bits-long-for-hmac-sha256}
+      SERVER_PORT:       8080
+      CORS_ORIGINS:      http://localhost:5173
+      MAIL_HOST:         ${MAIL_HOST:-smtp.gmail.com}
+      MAIL_PORT:         ${MAIL_PORT:-587}
+      MAIL_USERNAME:     ${MAIL_USERNAME:-}
+      MAIL_PASSWORD:     ${MAIL_PASSWORD:-}
+      JAVA_OPTS:         -Xms256m -Xmx512m -XX:+UseG1GC
     depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      postgres: { condition: service_healthy }
+      redis:    { condition: service_healthy }
     ports:
       - "8080:8080"
-    networks:
-      - sems-network
+    volumes:
+      - backend_logs:/app/logs
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/api/actuator/health"]
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/actuator/health | grep -q UP"]
       interval: 30s
-      timeout: 10s
-      retries: 5
+      timeout:  5s
+      retries:  5
       start_period: 60s
+    logging: *default-logging
+    networks: [sems-network]
 
-  # React Frontend (Development)
+  # ------------------------------------------------------------------
+  # React Frontend (Vite dev server + HMR)
+  # ------------------------------------------------------------------
   frontend:
     build:
       context: ./apps/frontend
       dockerfile: Dockerfile.dev
-    container_name: sems-frontend
+    container_name: sems-frontend-dev
     restart: unless-stopped
     environment:
-      VITE_API_BASE_URL: http://localhost:8080/api
+      VITE_API_BASE_URL: http://localhost:8080/api/v1
     ports:
       - "5173:5173"
-    networks:
-      - sems-network
-    depends_on:
-      - backend
     volumes:
       - ./apps/frontend:/app
-      - /app/node_modules
+      - frontend_nodemodules:/app/node_modules   # anonymous volume — host source overlay
+    depends_on:
+      - backend
+    logging: *default-logging
+    networks: [sems-network]
 
-  # AI Face Recognition Service
+  # ------------------------------------------------------------------
+  # AI Face-Recognition Service
+  # ------------------------------------------------------------------
   ai-service:
     build:
       context: ./apps/ai-service
       dockerfile: Dockerfile
-    container_name: sems-ai-service
+    container_name: sems-ai-service-dev
     restart: unless-stopped
     environment:
-      DATABASE_URL: postgresql://sems_user:sems_password@postgres:5432/sems_db
-      REDIS_URL: redis://redis:6379
-    depends_on:
-      postgres:
-        condition: service_healthy
-      redis:
-        condition: service_healthy
+      ENVIRONMENT:      development
+      EMBED_ENGINE:     fake
+      LOG_LEVEL:        DEBUG
+      LOG_JSON:         "true"
+      STORAGE_PATH:     /app/data/faces.json
     ports:
       - "8000:8000"
-    networks:
-      - sems-network
     volumes:
-      - ai_models:/app/models
+      - ai_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live',timeout=3)\""]
+      interval: 30s
+      timeout:  5s
+      retries:  3
+      start_period: 30s
+    logging: *default-logging
+    networks: [sems-network]
 
-  # Nginx Reverse Proxy (Production)
-  nginx:
-    image: nginx:alpine
-    container_name: sems-nginx
-    restart: unless-stopped
-    ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-      - ./nginx/ssl:/etc/nginx/ssl:ro
-    networks:
-      - sems-network
-    depends_on:
-      - backend
-      - frontend
-
-networks:
-  sems-network:
-    driver: bridge
-
+# =====================================================================
+# Volumes
+# =====================================================================
 volumes:
   postgres_data:
     driver: local
   redis_data:
     driver: local
-  ai_models:
+  ai_data:
     driver: local
+  backend_logs:
+    driver: local
+  frontend_nodemodules:
+    driver: local
+
+# =====================================================================
+# Network
+# =====================================================================
+networks:
+  sems-network:
+    driver: bridge

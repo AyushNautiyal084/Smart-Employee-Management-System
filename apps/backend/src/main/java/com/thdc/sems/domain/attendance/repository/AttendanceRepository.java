@@ -115,4 +115,27 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long>, J
      * @return true if attendance exists
      */
     boolean existsByEmployeeIdAndAttendanceDate(Long employeeId, LocalDate date);
+
+    /**
+     * Finds all attendance records within a date range, ordered by date ascending.
+     */
+    List<Attendance> findByAttendanceDateBetweenOrderByAttendanceDateAsc(
+        LocalDate from, LocalDate to);
+
+    /**
+     * Finds attendance records for a set of employees within a date range, ordered by date ascending.
+     */
+    List<Attendance> findByEmployeeIdInAndAttendanceDateBetweenOrderByAttendanceDateAsc(
+        List<Long> employeeIds, LocalDate from, LocalDate to);
+
+    /**
+     * Counts attendance records for a given employee and status in a date range.
+     */
+    long countByEmployeeIdAndAttendanceDateBetween(
+        Long employeeId, LocalDate startDate, LocalDate endDate);
+
+    /**
+     * Finds all attendance records for a given date.
+     */
+    List<Attendance> findByAttendanceDate(LocalDate date);
 }

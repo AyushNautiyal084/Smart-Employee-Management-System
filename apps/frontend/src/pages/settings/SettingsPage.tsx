@@ -6,13 +6,19 @@ import { Label } from '@/components/ui/label'
 import { Save, Bell, Shield, User as UserIcon, CheckCircle } from 'lucide-react'
 import { useAuthStore } from '@/stores/authStore'
 import { motion } from 'motion/react'
+import { useNavigate } from 'react-router-dom'
+import { apiClient } from '@/services/api'
 
 type Tab = 'profile' | 'security' | 'notifications'
 
 export function SettingsPage() {
-  const { user } = useAuthStore()
+  const { user, logout } = useAuthStore()
+  const navigate = useNavigate()
   const [activeTab, setActiveTab] = useState<Tab>('profile')
   const [saved, setSaved] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
+  const [securityError, setSecurityError] = useState<string | null>(null)
+  const [securitySuccess, setSecuritySuccess] = useState(false)
 
   // Profile form state
   const [firstName, setFirstName] = useState(user?.firstName || 'System')
@@ -30,9 +36,37 @@ export function SettingsPage() {
   const [pushNotifications, setPushNotifications] = useState(true)
   const [smsNotifications, setSmsNotifications] = useState(false)
 
-  const handleSave = () => {
-    setSaved(true)
-    setTimeout(() => setSaved(false), 3000)
+  const handleSave = async () => {
+    if (activeTab === 'security') {
+      if (!currentPassword || newPassword.length < 8 || newPassword !== confirmPassword) {
+        setSecurityError('Please fill in all fields correctly. New password must be at least 8 characters and passwords must match.')
+        return
+      }
+
+      setSecurityError(null)
+      setSecuritySuccess(false)
+      setIsSaving(true)
+
+      try {
+        await apiClient.changePassword(currentPassword, newPassword)
+        setSecuritySuccess(true)
+        setCurrentPassword('')
+        setNewPassword('')
+        setConfirmPassword('')
+        // Sessions are invalidated server-side on password change; force re-login
+        setTimeout(() => {
+          logout()
+          navigate('/login')
+        }, 1500)
+      } catch (err: any) {
+        setSecurityError(err?.message || 'Failed to change password. Please try again.')
+      } finally {
+        setIsSaving(false)
+      }
+    } else {
+      setSaved(true)
+      setTimeout(() => setSaved(false), 3000)
+    }
   }
 
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
@@ -58,7 +92,7 @@ export function SettingsPage() {
       <div className="grid gap-6 md:grid-cols-[200px_1fr]">
         <nav className="space-y-1">
           {tabs.map((tab) => (
-            <Button key={tab.id} variant={activeTab === tab.id ? 'secondary' : 'ghost'} className="w-full justify-start" onClick={() => setActiveTab(tab.id)}>
+            <Button key={tab.id} variant={activeTab === tab.id ? 'secondary' : 'ghost'} className="w-full justify-start" onClick={() => { setSecurityError(null); setSecuritySuccess(false); setActiveTab(tab.id); }}>
               <tab.icon className="mr-2 h-4 w-4" />
               {tab.label}
             </Button>
@@ -112,8 +146,24 @@ export function SettingsPage() {
                     <Input id="confirmPassword" type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} />
                   </div>
                 </div>
+                {currentPassword === '' && newPassword.length > 0 && (
+                  <p className="text-sm text-destructive">Current password is required</p>
+                )}
+                {newPassword && newPassword.length < 8 && (
+                  <p className="text-sm text-destructive">Password must be at least 8 characters</p>
+                )}
                 {newPassword && newPassword !== confirmPassword && (
                   <p className="text-sm text-destructive">Passwords do not match</p>
+                )}
+                {securityError && (
+                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm">
+                    {securityError}
+                  </div>
+                )}
+                {securitySuccess && (
+                  <div className="p-3 rounded-md bg-green-500/10 text-green-600 text-sm">
+                    Password changed successfully! Logging out...
+                  </div>
                 )}
               </>
             )}
@@ -137,9 +187,9 @@ export function SettingsPage() {
             )}
 
             <div className="flex justify-end pt-4 border-t">
-              <Button onClick={handleSave}>
+              <Button onClick={handleSave} disabled={isSaving}>
                 <Save className="mr-2 h-4 w-4" />
-                Save Changes
+                {isSaving ? 'Saving...' : 'Save Changes'}
               </Button>
             </div>
           </CardContent>

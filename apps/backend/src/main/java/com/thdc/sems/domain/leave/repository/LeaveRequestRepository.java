@@ -94,12 +94,61 @@ public interface LeaveRequestRepository extends JpaRepository<LeaveRequest, Long
                                                Pageable pageable);
 
     /**
+     * Finds leave requests for a list of employee IDs.
+     *
+     * @param employeeIds the employee IDs
+     * @param pageable    pagination information
+     * @return Page of leave requests
+     */
+    Page<LeaveRequest> findByEmployeeIdInOrderByCreatedAtDesc(List<Long> employeeIds, Pageable pageable);
+
+    /**
      * Finds pending leave requests for approver.
      *
      * @param approverId the approver ID
      * @return List of pending leave requests
      */
     List<LeaveRequest> findByApproverIdAndStatusOrderByCreatedAtAsc(Long approverId, LeaveRequest.LeaveStatus status);
+
+    /**
+     * Finds approved leave requests overlapping the given date range.
+     *
+     * @param startDate range start
+     * @param endDate   range end
+     * @return List of approved leave requests
+     */
+    @Query("SELECT lr FROM LeaveRequest lr WHERE lr.status = 'APPROVED' " +
+           "AND lr.startDate <= :endDate AND lr.endDate >= :startDate")
+    List<LeaveRequest> findApprovedInRange(@Param("startDate") LocalDate startDate,
+                                           @Param("endDate") LocalDate endDate);
+
+    /**
+     * Finds leave requests for a set of employees with the given status
+     * that overlap the given date (startDate <= :maxStartDate AND endDate >= :minEndDate).
+     *
+     * @param employeeIds the employee IDs
+     * @param status the leave status
+     * @param maxStartDate upper bound for start date
+     * @param minEndDate lower bound for end date
+     * @return List of overlapping leave requests
+     */
+    List<LeaveRequest> findByEmployeeIdInAndStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(
+        List<Long> employeeIds, LeaveRequest.LeaveStatus status,
+        LocalDate maxStartDate, LocalDate minEndDate);
+
+    /**
+     * Finds leave requests for a set of employees with the given status
+     * that start within a date range.
+     *
+     * @param employeeIds the employee IDs
+     * @param status the leave status
+     * @param start range start
+     * @param end range end
+     * @return List of leave requests starting in the range
+     */
+    List<LeaveRequest> findByEmployeeIdInAndStatusAndStartDateBetween(
+        List<Long> employeeIds, LeaveRequest.LeaveStatus status,
+        LocalDate start, LocalDate end);
 
     /**
      * Calculates total leave days for an employee by type and year.
