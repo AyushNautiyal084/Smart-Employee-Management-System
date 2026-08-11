@@ -1,0 +1,38 @@
+# =====================================================================
+# SEMS — CD image override
+#
+# Used ONLY by the deploy workflow (.github/workflows/deploy.yml) to swap
+# each service's `build:` for a pre-built image pulled from GitHub
+# Container Registry. Applied as an override file on top of
+# docker-compose.prod.yml:
+#
+#   docker compose -f docker-compose.prod.yml \
+#                  -f infrastructure/deploy/docker-compose.images.yml \
+#                  pull && up -d
+#
+# `build: null` removes the key from the merged configuration (Compose
+# merge rule: a null value in the override removes the key from base), so
+# the server pulls the image instead of building locally.
+#
+# `IMAGE_PREFIX` (= ghcr.io/<owner>/<repo>, lowercased) and `IMAGE_TAG`
+# (= sha-<short-sha>) are exported by the deploy workflow; set them the
+# same way for a manual deploy:
+#
+#   IMAGE_PREFIX=ghcr.io/your-org/smart-employee-management-system \
+#   IMAGE_TAG=sha-abcdef1 \
+#   docker compose -f docker-compose.prod.yml \
+#                  -f infrastructure/deploy/docker-compose.images.yml up -d
+# =====================================================================
+
+services:
+  backend:
+    build: null
+    image: ${IMAGE_PREFIX:?set IMAGE_PREFIX}/backend:${IMAGE_TAG:?set IMAGE_TAG}
+
+  frontend:
+    build: null
+    image: ${IMAGE_PREFIX}/frontend:${IMAGE_TAG}
+
+  ai-service:
+    build: null
+    image: ${IMAGE_PREFIX}/ai-service:${IMAGE_TAG}
