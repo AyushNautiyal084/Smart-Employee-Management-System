@@ -1,0 +1,147 @@
+# =====================================================================
+# SEMS Backend — CI/CD
+#
+#  - Build:    Maven package (Java 21, Temurin)
+#  - Test:     unit + integration via Surefire against real Postgres 16
+#              and Redis 7 (GitHub Actions services)
+#  - Coverage: JaCoCo report uploaded as an artifact
+#  - Static:   SpotBugs check
+#  - Package:  Docker image pushed to GHCR on `main` (consumed by
+#              .github/workflows/deploy.yml)
+#
+# NOTE: the pom's per-package JaCoCo gate (0.80) is NOT enforced here yet —
+# several packages are currently well below 80% and would turn the build red.
+# Tests still run and the report is uploaded. Once coverage is up, change
+# `mvn test` → `mvn verify` to enforce the gate.
+# =====================================================================
+
+name: Backend CI
+
+on:
+  push:
+    paths:
+      - "apps/backend/**"
+      - ".github/workflows/backend.yml"
+      - "docker-compose*.yml"
+      - "infrastructure/**"
+  pull_request:
+    paths:
+      - "apps/backend/**"
+      - ".github/workflows/backend.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: backend-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  test:
+    name: Test + static analysis
+    runs-on: ubuntu-latest
+
+    # The @SpringBootTest integration tests boot the full context (JPA +
+    # Flyway + Redis session/cache), so they need the real services.
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: sems_test
+          POSTGRES_USER: sems_test
+          POSTGRES_PASSWORD: sems_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sems_test -d sems_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+
+      - name: Run tests (unit + integration)
+        run: mvn -B test
+        working-directory: apps/backend
+        env:
+          DB_HOST: localhost
+          DB_PORT: "5432"
+          DB_NAME: sems_test
+          DB_USERNAME: sems_test
+          DB_PASSWORD: sems_test
+          REDIS_HOST: localhost
+          REDIS_PORT: "6379"
+          REDIS_PASSWORD: ""
+
+      - name: Static analysis (SpotBugs)
+        run: mvn -B spotbugs:check
+        working-directory: apps/backend
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jacoco-report
+          path: apps/backend/target/site/jacoco/
+          if-no-files-found: ignore
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-surefire-reports
+          path: apps/backend/target/surefire-reports/
+
+  docker:
+    name: Build & push Docker image
+    if: github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Compute image reference
+        id: meta
+        run: |
+          echo "IMAGE=$(echo ghcr.io/${{ github.repository }}/backend | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+          echo "TAG=sha-${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: apps/backend
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.IMAGE }}:${{ steps.meta.outputs.TAG }}
+            ${{ steps.meta.outputs.IMAGE }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

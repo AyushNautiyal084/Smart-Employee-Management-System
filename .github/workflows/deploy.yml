@@ -1,0 +1,162 @@
+# =====================================================================
+# SEMS — Production Deployment (GHCR → compose host)
+#
+# The three per-service workflows build and push Docker images to GitHub
+# Container Registry on every `main` push. This workflow then:
+#
+#   1. waits until all three images exist at that commit's `sha-*` tag,
+#   2. ships the compose files + infrastructure configs to the host,
+#   3. logs the host into GHCR, writes `.env` from the DEPLOY_ENV secret,
+#      then `docker compose pull && up -d`.
+#
+# It fires automatically when any of the three CI workflows completes on
+# `main`, or manually via Actions → "Deploy Production" → Run workflow.
+#
+# Required repository secrets (Settings → Secrets and variables → Actions):
+#   DEPLOY_HOST            SSH host of the compose server
+#   DEPLOY_USER            SSH user (member of the `docker` group)
+#   DEPLOY_SSH_KEY         SSH private key (ed25519 preferred)
+#   DEPLOY_ENV             full `.env` contents — see .env.example. Multiline.
+#   DEPLOY_GHCR_USERNAME   username of the GHCR read token (e.g. the owner)
+#   DEPLOY_GHCR_TOKEN      fine-grained PAT, "Packages: Read" scope, so the
+#                          server can pull the private images. Create at
+#                          github.com/settings/personal-access-tokens
+#   DEPLOY_PORT            (optional, default 22)
+#
+# Notes:
+#   - The server must have Docker Engine with Compose v2 (docker compose).
+#   - The host health probe (nginx `/healthz`) must answer on the public
+#     interface or on localhost from the server, whichever the server curl
+#     reaches.
+# =====================================================================
+
+name: Deploy Production
+
+on:
+  workflow_run:
+    workflows: ["Backend CI", "Frontend CI", "AI Service CI"]
+    types: [completed]
+  workflow_dispatch:
+
+concurrency:
+  group: sems-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  deploy:
+    name: Deploy to compose host
+    runs-on: ubuntu-latest
+    if: >
+      github.event_name == 'workflow_dispatch'
+      || (github.event.workflow_run.conclusion == 'success'
+          && github.event.workflow_run.head_branch == 'main')
+    steps:
+      - name: Compute image tag for this commit
+        id: meta
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_run" ]; then
+            SHA="${{ github.event.workflow_run.head_sha }}"
+          else
+            SHA="${{ github.sha }}"
+          fi
+          echo "TAG=sha-${SHA:0:7}" >> "$GITHUB_OUTPUT"
+          echo "IMAGE_PREFIX=$(echo ghcr.io/${{ github.repository }} | tr '[:upper:]' '[:lower:]')" >> "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR (verification only)
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The three workflows finish in any order, so wait until every image
+      # for this commit is published before touching the server.
+      - name: Wait for all three images to be published
+        env:
+          IMAGE_PREFIX: ${{ steps.meta.outputs.IMAGE_PREFIX }}
+          TAG: ${{ steps.meta.outputs.TAG }}
+        run: |
+          for svc in backend frontend ai-service; do
+            image="${IMAGE_PREFIX}/${svc}:${TAG}"
+            ok=0
+            for i in $(seq 1 60); do
+              if docker buildx imagetools inspect "${image}" >/dev/null 2>&1; then
+                echo "::notice::${image} is published"
+                ok=1
+                break
+              fi
+              sleep 10
+            done
+            if [ "$ok" != "1" ]; then
+              echo "::error::${image} never appeared on GHCR — deploy aborted"
+              exit 1
+            fi
+          done
+
+      - uses: actions/checkout@v4
+
+      - name: Ship compose + infrastructure configs to host
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          source: >-
+            docker-compose.prod.yml,
+            infrastructure/deploy/docker-compose.images.yml,
+            infrastructure/nginx,
+            infrastructure/postgres,
+            infrastructure/redis
+          target: ~/sems
+
+      - name: Pull images and redeploy
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.DEPLOY_HOST }}
+          username: ${{ secrets.DEPLOY_USER }}
+          key: ${{ secrets.DEPLOY_SSH_KEY }}
+          port: ${{ secrets.DEPLOY_PORT }}
+          script: |
+            set -eu
+            mkdir -p ~/sems
+
+            # Image refs interpolated by the compose override file.
+            export IMAGE_PREFIX=${{ steps.meta.outputs.IMAGE_PREFIX }}
+            export IMAGE_TAG=${{ steps.meta.outputs.TAG }}
+
+            # Pull auth for the private GHCR packages.
+            echo "${{ secrets.DEPLOY_GHCR_TOKEN }}" | \
+              docker login ghcr.io -u "${{ secrets.DEPLOY_GHCR_USERNAME }}" --password-stdin
+
+            # .env drives every required variable in docker-compose.prod.yml.
+            cat > ~/sems/.env <<'EOF'
+            ${{ secrets.DEPLOY_ENV }}
+            EOF
+
+            cd ~/sems
+            docker compose \
+              -f docker-compose.prod.yml \
+              -f infrastructure/deploy/docker-compose.images.yml \
+              pull --policy always
+            docker compose \
+              -f docker-compose.prod.yml \
+              -f infrastructure/deploy/docker-compose.images.yml \
+              up -d --remove-orphans
+
+            # Wait for the nginx gateway to pass its health probe.
+            for i in $(seq 1 24); do
+              if curl -fsS http://127.0.0.1/healthz >/dev/null 2>&1; then
+                echo "::notice::Gateway healthy — deployment complete"
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "::error::Gateway not healthy after deploy"
+            docker compose -f docker-compose.prod.yml \
+              -f infrastructure/deploy/docker-compose.images.yml ps
+            exit 1
