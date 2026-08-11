@@ -527,7 +527,7 @@ export interface AttendanceRecord {
   employeeCode?: string
   employeeName?: string
   departmentName?: string
-  attendanceDate: string
+  date: string
   checkInTime?: string
   checkOutTime?: string
   status: string
@@ -592,4 +592,34 @@ export interface EmployeeReportRow {
   status: string
   employmentType: string
   dateOfJoining: string
+}
+
+// ============================================
+// Role & Permission Types
+// ============================================
+export interface Permission {
+  id: number
+  name: string
+  description?: string
+  resourceName?: string
+  action?: string
+}
+
+export interface Role {
+  id: number
+  name: string
+  description?: string
+  permissions: Permission[]
+  isActive: boolean
+}
+
+export interface RoleCreateRequest {
+  name: string
+  description?: string
+  permissionNames?: string[]
+}
+
+export interface RoleUpdateRequest {
+  description?: string
+  active?: boolean
 }

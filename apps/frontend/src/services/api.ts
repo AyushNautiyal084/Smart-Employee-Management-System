@@ -32,6 +32,10 @@ import {
   type AttendanceRecord,
   type AttendanceCreateRequest,
   type LeaveAnalytics,
+  type Role,
+  type RoleCreateRequest,
+  type RoleUpdateRequest,
+  type Permission,
 } from '@/types'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1'
@@ -624,6 +628,38 @@ class ApiClient {
 
   async getLeaveSummaryByEmployee(employeeId: number, year?: number): Promise<ApiResponse<LeaveSummaryReport>> {
     return this.request(`/reports/leave/by-employee${qs({ employeeId, year })}`)
+  }
+
+  // ============================================
+  // Role endpoints (ADMIN only)
+  // ============================================
+  async getRoles(): Promise<ApiResponse<Role[]>> {
+    return this.request('/roles')
+  }
+
+  async getRole(name: string): Promise<ApiResponse<Role>> {
+    return this.request(`/roles/${encodeURIComponent(name)}`)
+  }
+
+  async createRole(data: RoleCreateRequest): Promise<ApiResponse<Role>> {
+    return this.request('/roles', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    })
+  }
+
+  async updateRole(name: string, data: RoleUpdateRequest): Promise<ApiResponse<Role>> {
+    return this.request(`/roles/${encodeURIComponent(name)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data),
+    })
+  }
+
+  // ============================================
+  // Permission endpoints (ADMIN / HR)
+  // ============================================
+  async getPermissions(): Promise<ApiResponse<Permission[]>> {
+    return this.request('/permissions')
   }
 }
 

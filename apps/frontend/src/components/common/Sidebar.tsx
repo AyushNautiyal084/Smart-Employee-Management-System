@@ -8,6 +8,7 @@ import {
   CalendarDays,
   FileBarChart,
   Settings,
+  Shield,
   LogOut,
   Bell,
   ChevronLeft,
@@ -38,6 +39,7 @@ const navigation = [
   { name: 'Notifications', href: '/notifications', icon: Bell },
   { name: 'Reports', href: '/reports', icon: FileBarChart },
   { name: 'Settings', href: '/settings', icon: Settings },
+  { name: 'Roles & Permissions', href: '/settings/roles', icon: Shield },
 ]
 
 export function Sidebar({ collapsed = false, onToggle }: SidebarProps) {

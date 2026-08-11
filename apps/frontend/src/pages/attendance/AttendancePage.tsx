@@ -1,36 +1,64 @@
-import { useState, useEffect } from 'react'
-import { useAppStore } from '@/stores/employeeStore'
+import { useState, useEffect, useMemo } from 'react'
+import { useAttendance, useMarkAttendance, useAttendanceMySummary } from '@/hooks/useAttendance'
+import { useAuthStore } from '@/stores/authStore'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Calendar } from '@/components/ui/calendar'
-import { Clock, CheckCircle, XCircle, AlertCircle, LogIn, LogOut } from 'lucide-react'
+import { Clock, CheckCircle, XCircle, AlertCircle, LogIn, LogOut, Loader2 } from 'lucide-react'
 import { motion } from 'motion/react'
 
+const nowTime = (): string => {
+  const now = new Date()
+  return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`
+}
+
 export function AttendancePage() {
-  const { attendanceRecords, todayAttendance, markAttendance, fetchAttendance } = useAppStore()
+  const user = useAuthStore((s) => s.user)
   const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date())
   const [currentTime, setCurrentTime] = useState(new Date())
 
+  const { data: paged, isLoading } = useAttendance(0, 100)
+  const { data: mySummary, isLoading: summaryLoading } = useAttendanceMySummary(
+    new Date().toISOString().split('T')[0],
+    new Date().toISOString().split('T')[0],
+  )
+  const markAttendanceMutation = useMarkAttendance()
+
   useEffect(() => {
-    fetchAttendance()
     const timer = setInterval(() => setCurrentTime(new Date()), 1000)
     return () => clearInterval(timer)
-  }, [fetchAttendance])
+  }, [])
+
+  const records = paged?.content ?? []
 
   const today = new Date().toISOString().split('T')[0]
-  const todayRecords = attendanceRecords.filter(r => r.date === today)
-  const presentCount = todayRecords.filter(r => ['PRESENT', 'LATE'].includes(r.status)).length
-  const lateCount = todayRecords.filter(r => r.status === 'LATE').length
-  const absentCount = todayRecords.filter(r => r.status === 'ABSENT').length
 
-  // Selected date records
+  // Current user's record for today (used to drive Check In / Check Out buttons)
+  const myTodayRecord = useMemo(() => {
+    if (!user?.employeeId) return null
+    return records.find((r) => r.employeeId === user.employeeId && r.date === today) ?? null
+  }, [records, user, today])
+
+  const presentCount = records.filter((r) => r.date === today && ['PRESENT', 'LATE'].includes(r.status)).length
+  const lateCount = records.filter((r) => r.date === today && r.status === 'LATE').length
+  const absentCount = records.filter((r) => r.date === today && r.status === 'ABSENT').length
+  const todayCount = records.filter((r) => r.date === today).length
+
   const selectedDateStr = selectedDate?.toISOString().split('T')[0] || today
-  const selectedDateRecords = attendanceRecords.filter(r => r.date === selectedDateStr)
+  const selectedDateRecords = records.filter((r) => r.date === selectedDateStr)
 
-  const hasCheckedIn = todayAttendance?.checkIn != null
-  const hasCheckedOut = todayAttendance?.checkOut != null
+  const hasCheckedIn = myTodayRecord?.checkInTime != null
+  const hasCheckedOut = myTodayRecord?.checkOutTime != null
+
+  const handleCheckIn = () => {
+    markAttendanceMutation.mutate({ checkInTime: nowTime() })
+  }
+
+  const handleCheckOut = () => {
+    markAttendanceMutation.mutate({ checkOutTime: nowTime() })
+  }
 
   const getStatusIcon = (status: string) => {
     switch (status) {
@@ -85,38 +113,38 @@ export function AttendancePage() {
               <div className="p-4 rounded-lg bg-muted space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium">Check In</span>
-                  <span className="text-sm">{todayAttendance?.checkIn || '—'}</span>
+                  <span className="text-sm">{myTodayRecord?.checkInTime || '—'}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium">Check Out</span>
-                  <span className="text-sm">{todayAttendance?.checkOut || '—'}</span>
+                  <span className="text-sm">{myTodayRecord?.checkOutTime || '—'}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium">Status</span>
-                  {todayAttendance ? (
-                    <Badge variant={getStatusBadge(todayAttendance.status)}>{todayAttendance.status}</Badge>
+                  {myTodayRecord ? (
+                    <Badge variant={getStatusBadge(myTodayRecord.status)}>{myTodayRecord.status}</Badge>
                   ) : (
                     <span className="text-sm text-muted-foreground">Not marked</span>
                   )}
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium">Working Hours</span>
-                  <span className="text-sm">{todayAttendance?.hours ? `${todayAttendance.hours}h` : '—'}</span>
+                  <span className="text-sm">{myTodayRecord?.workingHours != null ? `${myTodayRecord.workingHours}h` : '—'}</span>
                 </div>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <Button
-                  onClick={() => markAttendance('checkin')}
-                  disabled={hasCheckedIn}
+                  onClick={handleCheckIn}
+                  disabled={hasCheckedIn || markAttendanceMutation.isPending}
                   className="w-full"
                 >
-                  <LogIn className="mr-2 h-4 w-4" />
+                  {markAttendanceMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <LogIn className="mr-2 h-4 w-4" />}
                   Check In
                 </Button>
                 <Button
-                  onClick={() => markAttendance('checkout')}
-                  disabled={!hasCheckedIn || hasCheckedOut}
+                  onClick={handleCheckOut}
+                  disabled={!hasCheckedIn || hasCheckedOut || markAttendanceMutation.isPending}
                   variant="outline"
                   className="w-full"
                 >
@@ -132,7 +160,15 @@ export function AttendancePage() {
               )}
               {hasCheckedIn && !hasCheckedOut && (
                 <p className="text-xs text-center text-green-500">
-                  ✓ Checked in at {todayAttendance?.checkIn}
+                  ✓ Checked in at {myTodayRecord?.checkInTime}
+                </p>
+              )}
+              {summaryLoading && (
+                <p className="text-xs text-center text-muted-foreground">Loading summary…</p>
+              )}
+              {!summaryLoading && mySummary && (
+                <p className="text-xs text-center text-muted-foreground">
+                  Attendance rate this month: {mySummary.attendanceRate != null ? `${Math.round(mySummary.attendanceRate * 100)}%` : '—'}
                 </p>
               )}
             </CardContent>
@@ -146,13 +182,13 @@ export function AttendancePage() {
               <CardTitle>Today's Overview</CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Total Employees</span><span className="font-medium">{todayRecords.length || 30}</span></div>
-              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Present</span><span className="font-medium text-green-500">{presentCount || 25}</span></div>
-              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Late</span><span className="font-medium text-yellow-500">{lateCount || 3}</span></div>
-              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Absent</span><span className="font-medium text-red-500">{absentCount || 2}</span></div>
-              <div className="pt-2 border-t">
-                <p className="text-xs text-muted-foreground mb-2">Note: Connect to existing biometric/face recognition system for production use.</p>
-              </div>
+              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Marked Today</span><span className="font-medium">{todayCount}</span></div>
+              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Present</span><span className="font-medium text-green-500">{presentCount}</span></div>
+              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Late</span><span className="font-medium text-yellow-500">{lateCount}</span></div>
+              <div className="flex items-center justify-between"><span className="text-sm text-muted-foreground">Absent</span><span className="font-medium text-red-500">{absentCount}</span></div>
+              {isLoading && (
+                <p className="pt-2 border-t text-xs text-muted-foreground">Loading attendance data…</p>
+              )}
             </CardContent>
           </Card>
         </motion.div>
@@ -161,44 +197,50 @@ export function AttendancePage() {
       {/* Attendance Records Table */}
       <Card>
         <CardHeader>
-          <CardTitle>Recent Attendance Records</CardTitle>
+          <CardTitle>Attendance Records</CardTitle>
           <CardDescription>
             Showing records for {selectedDate ? selectedDate.toLocaleDateString() : 'today'}
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Employee</TableHead>
-                <TableHead>Date</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead>Check In</TableHead>
-                <TableHead>Check Out</TableHead>
-                <TableHead>Hours</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {selectedDateRecords.slice(0, 15).map((record) => (
-                <TableRow key={record.id}>
-                  <TableCell className="font-medium">{record.employeeName}</TableCell>
-                  <TableCell>{new Date(record.date).toLocaleDateString()}</TableCell>
-                  <TableCell>
-                    <div className="flex items-center gap-2">
-                      {getStatusIcon(record.status)}
-                      <Badge variant={getStatusBadge(record.status)}>{record.status}</Badge>
-                    </div>
-                  </TableCell>
-                  <TableCell>{record.checkIn || '—'}</TableCell>
-                  <TableCell>{record.checkOut || '—'}</TableCell>
-                  <TableCell>{record.hours > 0 ? `${record.hours}h` : '—'}</TableCell>
+          {isLoading ? (
+            <div className="flex justify-center py-12 text-muted-foreground">
+              <Loader2 className="h-6 w-6 animate-spin" />
+            </div>
+          ) : (
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Employee</TableHead>
+                  <TableHead>Date</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Check In</TableHead>
+                  <TableHead>Check Out</TableHead>
+                  <TableHead>Hours</TableHead>
                 </TableRow>
-              ))}
-              {selectedDateRecords.length === 0 && (
-                <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">No records for this date</TableCell></TableRow>
-              )}
-            </TableBody>
-          </Table>
+              </TableHeader>
+              <TableBody>
+                {selectedDateRecords.slice(0, 15).map((record) => (
+                  <TableRow key={record.id}>
+                    <TableCell className="font-medium">{record.employeeName}</TableCell>
+                    <TableCell>{new Date(record.date).toLocaleDateString()}</TableCell>
+                    <TableCell>
+                      <div className="flex items-center gap-2">
+                        {getStatusIcon(record.status)}
+                        <Badge variant={getStatusBadge(record.status)}>{record.status}</Badge>
+                      </div>
+                    </TableCell>
+                    <TableCell>{record.checkInTime || '—'}</TableCell>
+                    <TableCell>{record.checkOutTime || '—'}</TableCell>
+                    <TableCell>{record.workingHours != null && record.workingHours > 0 ? `${record.workingHours}h` : '—'}</TableCell>
+                  </TableRow>
+                ))}
+                {selectedDateRecords.length === 0 && (
+                  <TableRow><TableCell colSpan={6} className="text-center py-8 text-muted-foreground">No records for this date</TableCell></TableRow>
+                )}
+              </TableBody>
+            </Table>
+          )}
         </CardContent>
       </Card>
     </div>

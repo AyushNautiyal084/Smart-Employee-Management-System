@@ -23,6 +23,7 @@ const ReportsPage = lazy(() => import('@/pages/reports/ReportsPage').then(m => (
 const DepartmentListPage = lazy(() => import('@/pages/departments/DepartmentListPage').then(m => ({ default: m.DepartmentListPage })))
 const DesignationListPage = lazy(() => import('@/pages/designations/DesignationListPage').then(m => ({ default: m.DesignationListPage })))
 const SettingsPage = lazy(() => import('@/pages/settings/SettingsPage').then(m => ({ default: m.SettingsPage })))
+const RolePermissionsPage = lazy(() => import('@/pages/settings/RolePermissionsPage').then(m => ({ default: m.RolePermissionsPage })))
 
 const ProtectedRoute = lazy(() => import('@/components/common/ProtectedRoute').then(m => ({ default: m.ProtectedRoute })))
 
@@ -68,6 +69,7 @@ export function AppRoutes() {
             <Route path="/notifications" element={withSuspense(NotificationsPage)} />
             <Route path="/reports" element={withSuspense(ReportsPage)} />
             <Route path="/settings" element={withSuspense(SettingsPage)} />
+            <Route path="/settings/roles" element={withSuspense(RolePermissionsPage)} />
           </Route>
 
           {/* Fallback Routes */}
