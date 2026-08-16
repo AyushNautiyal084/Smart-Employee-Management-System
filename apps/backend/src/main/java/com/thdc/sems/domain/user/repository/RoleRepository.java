@@ -24,7 +24,6 @@ public interface RoleRepository extends JpaRepository<Role, Long> {
      * @param name the role name
      * @return Optional containing the role
      */
-    @Cacheable(value = "roles", key = "#name")
     Optional<Role> findByName(String name);
 
     /**

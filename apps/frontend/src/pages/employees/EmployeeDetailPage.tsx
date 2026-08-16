@@ -2,10 +2,13 @@ import { useRef, useState } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
   ArrowLeft, Edit, Mail, Phone, MapPin, Calendar, Building2,
-  FileText, Upload, Download, Trash2, Loader2, UserRound,
+  FileText, Upload, Download, Trash2, Loader2, UserRound, ScanFace,
+  ShieldCheck, ShieldAlert,
 } from 'lucide-react'
 import { useEmployee, useUpdateEmployeeStatus } from '@/hooks/useEmployees'
 import { useDocuments, useUploadDocument, useDeleteDocument, downloadDocument } from '@/hooks/useDocuments'
+import { useFaceStatus, useDeleteFace, useMatchFace } from '@/hooks/useFaceRecognition'
+import { FaceEnrollDialog } from '@/components/face/FaceEnrollDialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -20,7 +23,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { motion } from 'motion/react'
-import type { EmployeeStatus } from '@/types'
+import type { EmployeeStatus, FaceStatusResponse, FaceVerifyResponse } from '@/types'
 
 const ALL_STATUSES: EmployeeStatus[] = ['ACTIVE', 'INACTIVE', 'ON_LEAVE', 'SUSPENDED', 'TERMINATED', 'RESIGNED']
 
@@ -50,9 +53,17 @@ export function EmployeeDetailPage() {
   const deleteMutation = useDeleteDocument()
   const statusMutation = useUpdateEmployeeStatus()
 
+  const { data: faceStatus, isLoading: faceStatusLoading } = useFaceStatus(employeeId)
+  const deleteFaceMutation = useDeleteFace()
+  const matchMutation = useMatchFace()
+
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const matchInputRef = useRef<HTMLInputElement>(null)
   const [uploadError, setUploadError] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState('overview')
+  const [faceDialogOpen, setFaceDialogOpen] = useState(false)
+  const [faceError, setFaceError] = useState<string | null>(null)
+  const [matchResult, setMatchResult] = useState<FaceVerifyResponse | null>(null)
 
   if (isLoading) {
     return <PageLoader message="Loading employee..." />
@@ -129,6 +140,34 @@ export function EmployeeDetailPage() {
     }
   }
 
+  const handleEnrolled = (_status: FaceStatusResponse) => {
+    setFaceDialogOpen(false)
+    setFaceError(null)
+  }
+
+  const handleDeleteFace = () => {
+    if (!employeeId) return
+    if (window.confirm('Remove this face registration? The biometric template will be deleted from the AI service and cannot be restored.')) {
+      setFaceError(null)
+      setMatchResult(null)
+      deleteFaceMutation.mutate(employeeId, {
+        onError: (err: any) => setFaceError(err.message || 'Failed to remove face registration'),
+      })
+    }
+  }
+
+  const handleMatch = (file: File | undefined) => {
+    if (!file || !employeeId) return
+    setFaceError(null)
+    matchMutation.mutate(
+      { file },
+      {
+        onSuccess: (result) => setMatchResult(result.data as FaceVerifyResponse),
+        onError: (err: any) => setFaceError(err.message || 'Face match failed'),
+      }
+    )
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center gap-4">
@@ -189,6 +228,10 @@ export function EmployeeDetailPage() {
           <TabsTrigger value="documents">
             Documents
             {documents && documents.length > 0 ? ` (${documents.length})` : ''}
+          </TabsTrigger>
+          <TabsTrigger value="face">
+            <ScanFace className="mr-2 h-4 w-4" />
+            Face Recognition
           </TabsTrigger>
         </TabsList>
 
@@ -321,7 +364,136 @@ export function EmployeeDetailPage() {
             </CardContent>
           </Card>
         </TabsContent>
+
+        <TabsContent value="face">
+          <Card>
+            <CardHeader>
+              <div className="flex items-center justify-between">
+                <CardTitle className="flex items-center gap-2">
+                  <ScanFace className="h-5 w-5" />
+                  Face Recognition
+                </CardTitle>
+                {faceStatus?.faceRegistered && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={matchInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        handleMatch(e.target.files?.[0])
+                        if (matchInputRef.current) matchInputRef.current.value = ''
+                      }}
+                    />
+                    <Button
+                      variant="outline"
+                      onClick={() => matchInputRef.current?.click()}
+                      disabled={matchMutation.isPending}
+                    >
+                      {matchMutation.isPending ? (
+                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Matching...</>
+                      ) : (
+                        <><ShieldCheck className="mr-2 h-4 w-4" /> Test Match</>
+                      )}
+                    </Button>
+                    <Button variant="destructive" onClick={handleDeleteFace} disabled={deleteFaceMutation.isPending}>
+                      {deleteFaceMutation.isPending ? (
+                        <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Removing...</>
+                      ) : (
+                        <><Trash2 className="mr-2 h-4 w-4" /> Remove Registration</>
+                      )}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent>
+              {faceError && (
+                <p className="mb-4 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive">
+                  {faceError}
+                </p>
+              )}
+
+              {matchResult && (
+                <div className="mb-4 rounded-md border p-4">
+                  <div className="flex items-center gap-2">
+                    {matchResult.matched ? (
+                      <ShieldCheck className="h-5 w-5 text-emerald-500" />
+                    ) : (
+                      <ShieldAlert className="h-5 w-5 text-amber-500" />
+                    )}
+                    <p className="font-medium">
+                      {matchResult.matched
+                        ? `Match found: ${matchResult.matchedPersonId}`
+                        : 'No match found'}
+                    </p>
+                  </div>
+                  {matchResult.matchScore != null && (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Score: {matchResult.matchScore.toFixed(4)} / threshold {matchResult.threshold?.toFixed(2) ?? 'N/A'}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {faceStatusLoading ? (
+                <PageLoader message="Loading face status..." />
+              ) : faceStatus?.faceRegistered ? (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <p className="text-sm text-muted-foreground">Person ID</p>
+                    <p className="font-mono font-medium">{faceStatus.personId}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Status</p>
+                    <Badge variant={faceStatus.status === 'ACTIVE' ? 'success' : 'warning'}>{faceStatus.status ?? 'UNKNOWN'}</Badge>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Enrolled On</p>
+                    <p className="font-medium">{faceStatus.enrolledAt ? new Date(faceStatus.enrolledAt).toLocaleDateString() : 'N/A'}</p>
+                  </div>
+                  <div>
+                    <p className="text-sm text-muted-foreground">Last Verified</p>
+                    <p className="font-medium">{faceStatus.lastVerifiedAt ? new Date(faceStatus.lastVerifiedAt).toLocaleString() : 'Never'}</p>
+                  </div>
+                  {faceStatus.embeddingDim != null && (
+                    <div>
+                      <p className="text-sm text-muted-foreground">Embedding Dim</p>
+                      <p className="font-medium">{faceStatus.embeddingDim}</p>
+                    </div>
+                  )}
+                  {faceStatus.qualityScore != null && (
+                    <div>
+                      <p className="text-sm text-muted-foreground">Quality Score</p>
+                      <p className="font-medium">{faceStatus.qualityScore.toFixed(3)}</p>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex flex-col items-center justify-center py-16 gap-3 text-center">
+                  <div className="rounded-full bg-muted p-4">
+                    <ScanFace className="h-10 w-10 text-muted-foreground" />
+                  </div>
+                  <p className="text-muted-foreground">No face registered for this employee</p>
+                  <p className="text-sm text-muted-foreground/70 max-w-sm">
+                    Enroll a face photo to enable AI-powered attendance check-in and identity verification.
+                  </p>
+                  <Button onClick={() => setFaceDialogOpen(true)} className="mt-2">
+                    <ScanFace className="mr-2 h-4 w-4" /> Enroll Face
+                  </Button>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
       </Tabs>
+
+      <FaceEnrollDialog
+        employeeId={employee.id}
+        open={faceDialogOpen}
+        onOpenChange={setFaceDialogOpen}
+        onEnrolled={handleEnrolled}
+      />
     </div>
   )
 }

@@ -29,11 +29,16 @@ EXPECTED_FILES = [
 
 
 def _target_dir(root: Path, name: str) -> Path:
-    return root / "models" / name
-
+    return root / name
 
 def _all_present(target: Path) -> bool:
-    return all((target / f).stat().st_size > 0 for f in EXPECTED_FILES if (target / f).exists())
+    if not target.exists():
+        return False
+    for f in EXPECTED_FILES:
+        path = target / f
+        if not path.exists() or path.stat().st_size == 0:
+            return False
+    return True
 
 
 def ensure_models(

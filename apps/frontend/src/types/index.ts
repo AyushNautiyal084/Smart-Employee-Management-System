@@ -400,6 +400,36 @@ export interface Document {
 }
 
 // ============================================
+// Face Recognition Types
+// ============================================
+export interface FaceStatusResponse {
+  employeeId: number
+  faceRegistered: boolean
+  personId?: string
+  status?: string
+  enrolledAt?: string
+  lastVerifiedAt?: string
+  embeddingDim?: number
+  qualityScore?: number
+}
+
+export interface FaceCandidate {
+  personId: string
+  score: number
+}
+
+export interface FaceVerifyResponse {
+  matched: boolean
+  matchedPersonId?: string
+  matchScore?: number
+  threshold?: number
+  livenessVerdict?: string
+  livenessPassed?: boolean
+  blinksDetected?: number
+  candidates?: FaceCandidate[]
+}
+
+// ============================================
 // Department & Designation Request DTOs
 // ============================================
 export interface DepartmentCreateRequest {

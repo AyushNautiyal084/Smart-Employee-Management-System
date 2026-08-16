@@ -1,7 +1,6 @@
 package com.thdc.sems.domain.user.repository;
 
 import com.thdc.sems.domain.user.model.User;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -14,7 +13,7 @@ import java.util.Optional;
 
 /**
  * Repository interface for User entity.
- * Provides data access operations with caching support.
+ * Provides data access operations.
  *
  * @author SEMS Team
  * @version 1.0.0
@@ -29,7 +28,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
      * @return Optional containing the user with roles and permissions
      */
     @EntityGraph(attributePaths = {"roles", "roles.permissions"})
-    @Cacheable(value = "users", key = "#username")
     Optional<User> findByUsername(String username);
 
     /**

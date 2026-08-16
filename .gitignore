@@ -1,48 +1,106 @@
-# --- Secrets / credentials (never commit) ---
+# =========================================================
+# SEMS - Secrets / Credentials
+# =========================================================
 *.txt
 .env
-*.env.local
+.env.*
+!.env.example
+
+# Backend environment files
 apps/backend/.env
 apps/backend/src/main/resources/.env
+
+# API / secret files
 sk-ant-*.txt
 
-# --- TLS certificates ---
+# =========================================================
+# TLS Certificates / Private Keys
+# =========================================================
 infrastructure/nginx/ssl/*.crt
 infrastructure/nginx/ssl/*.key
 infrastructure/nginx/ssl/*.pem
 
-# --- Python ---
+# =========================================================
+# Python
+# =========================================================
 __pycache__/
 *.py[cod]
 *.pyo
 *.egg-info/
-dist/
-build/
 .venv/
 venv/
 
-# --- Test / coverage ---
-.pytest_cache/
-.coverage
-htmlcov/
+# Python build artifacts
+dist/
+build/
 
-# --- AI Service runtime data ---
+# =========================================================
+# AI Service Runtime Data
+# =========================================================
 apps/ai-service/data/
 apps/ai-service/.env
 
-# --- Node / IDE ---
+# AI / ML model files
+*.onnx
+*.pt
+*.pth
+*.bin
+
+# =========================================================
+# Node / Frontend
+# =========================================================
 node_modules/
+dist/
+*.tsbuildinfo
+
+# =========================================================
+# Java / Spring Boot
+# =========================================================
+**/target/
+*.class
+
+# =========================================================
+# Testing / Coverage
+# =========================================================
+.pytest_cache/
+.coverage
+htmlcov/
+coverage/
+reports/
+
+# =========================================================
+# IDE
+# =========================================================
 .vscode/
 .idea/
+*.iml
 *.swp
 *.swo
 
-# --- OS ---
+# =========================================================
+# OS
+# =========================================================
 .DS_Store
 Thumbs.db
 
-# --- Build artifacts ---
-apps/backend/target/
+# =========================================================
+# Logs
+# =========================================================
+*.log
 
-# --- Docker ---
+# =========================================================
+# Docker
+# =========================================================
 docker-compose.override.yml
+
+# Local API test credentials / requests
+employee-login.json
+forgot-password.json
+login.json
+reset.json
+# Runtime logs
+apps/backend/logs/
+
+# Local/unknown files
+apps/frontend/file.pdf
+e down

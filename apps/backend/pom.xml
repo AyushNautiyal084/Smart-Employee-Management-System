@@ -87,6 +87,14 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Hibernate vector module — maps vector(512) columns to float[] in JPA
+             (Hibernate 6.4+ native support; preferred over pgvector-java for 6.5) -->
+        <dependency>
+            <groupId>org.hibernate.orm</groupId>
+            <artifactId>hibernate-vector</artifactId>
+            <version>6.5.2.Final</version>
+        </dependency>
+
         <dependency>
             <groupId>org.flywaydb</groupId>
             <artifactId>flyway-core</artifactId>
@@ -174,6 +182,8 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+
+        
 
         <dependency>
             <groupId>org.springframework.security</groupId>

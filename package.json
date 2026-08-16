@@ -1,0 +1,14 @@
+{
+  "name": "sems-e2e",
+  "private": true,
+  "version": "1.0.0",
+  "description": "End-to-end Playwright tests for the SEMS frontend (runs against the Vite dev server).",
+  "scripts": {
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed",
+    "test:e2e:install": "playwright install chromium"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1"
+  }
+}

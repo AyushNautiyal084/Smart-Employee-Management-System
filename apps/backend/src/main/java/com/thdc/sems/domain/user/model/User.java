@@ -3,8 +3,6 @@ package com.thdc.sems.domain.user.model;
 import com.thdc.sems.domain.common.model.SoftDeletable;
 import jakarta.persistence.*;
 import lombok.*;
-import org.hibernate.annotations.Cache;
-import org.hibernate.annotations.CacheConcurrencyStrategy;
 
 import java.time.LocalDateTime;
 import java.util.HashSet;
@@ -28,7 +26,6 @@ import java.util.Set;
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
-@Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 public class User extends SoftDeletable {
 
     @Id

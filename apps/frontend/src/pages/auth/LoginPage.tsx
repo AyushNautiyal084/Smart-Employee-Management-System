@@ -43,7 +43,7 @@ export function LoginPage() {
     try {
       await login(data.username, data.password)
       navigate('/dashboard')
-    } catch (err) {
+    } catch {
       // Error is handled by the store
     }
   }

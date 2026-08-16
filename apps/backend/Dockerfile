@@ -22,7 +22,7 @@ COPY src ./src
 # -DskipTests: unit/integration tests already run in CI; skip here for speed.
 # -Djacoco.skip=true: the JaCoCo `check` gate has no coverage data when tests
 #   are skipped, so it must be disabled too (otherwise the image build fails).
-RUN mvn clean package -DskipTests -Djacoco.skip=true -B
+RUN mvn clean package -Dmaven.test.skip=true -Djacoco.skip=true -B
 
 # Runtime stage
 FROM eclipse-temurin:21-jre-alpine

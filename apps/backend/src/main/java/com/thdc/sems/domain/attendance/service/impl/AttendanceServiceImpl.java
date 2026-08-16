@@ -103,6 +103,32 @@ public class AttendanceServiceImpl implements AttendanceService {
                 .lateMinutes(resolveLateMinutes(request))
                 .remarks(request.getRemarks())
                 .build();
+        } else {
+            // Update existing record - allow check-in time correction
+            if (request.getCheckInTime() != null) {
+                attendance.setCheckInTime(request.getCheckInTime());
+                attendance.setCheckInMethod("MANUAL");
+                // Recalculate late status based on new check-in time
+                attendance.setIsLate(resolveLateForTime(request.getCheckInTime()));
+                attendance.setLateMinutes(resolveLateMinutesForTime(request.getCheckInTime()));
+                // Auto-update status to LATE if check-in is late and no explicit status provided
+                if (request.getStatus() == null || request.getStatus().isBlank()) {
+                    if (resolveLateForTime(request.getCheckInTime())) {
+                        attendance.setStatus(Attendance.AttendanceStatus.LATE);
+                    } else {
+                        attendance.setStatus(Attendance.AttendanceStatus.PRESENT);
+                    }
+                }
+            }
+            if (request.getStatus() != null && !request.getStatus().isBlank()) {
+                try {
+                    attendance.setStatus(Attendance.AttendanceStatus.valueOf(request.getStatus().trim().toUpperCase()));
+                } catch (IllegalArgumentException ignored) {
+                }
+            }
+            if (request.getRemarks() != null) {
+                attendance.setRemarks(request.getRemarks());
+            }
         }
 
         if (request.getCheckOutTime() != null) {
@@ -114,6 +140,17 @@ public class AttendanceServiceImpl implements AttendanceService {
         Attendance saved = attendanceRepository.save(attendance);
         log.debug("Attendance {} for employee {} on {}", saved.getId(), employeeId, today);
         return toResponse(saved);
+    }
+
+    private boolean resolveLateForTime(LocalTime checkInTime) {
+        return checkInTime != null && checkInTime.isAfter(DEFAULT_SHIFT_START);
+    }
+
+    private Integer resolveLateMinutesForTime(LocalTime checkInTime) {
+        if (checkInTime != null && checkInTime.isAfter(DEFAULT_SHIFT_START)) {
+            return (int) Duration.between(DEFAULT_SHIFT_START, checkInTime).toMinutes();
+        }
+        return null;
     }
 
     // ------------------------------------------------------------------
@@ -255,6 +292,11 @@ public class AttendanceServiceImpl implements AttendanceService {
             } catch (IllegalArgumentException ignored) {
                 // fall through
             }
+        }
+        // Auto-detect LATE status based on check-in time
+        LocalTime in = request.getCheckInTime();
+        if (in != null && in.isAfter(DEFAULT_SHIFT_START)) {
+            return Attendance.AttendanceStatus.LATE;
         }
         return Attendance.AttendanceStatus.PRESENT;
     }

@@ -84,6 +84,23 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(error);
     }
 
+    @ExceptionHandler(FaceRecognitionException.class)
+    public ResponseEntity<ErrorResponse> handleFaceRecognitionException(
+        FaceRecognitionException ex, HttpServletRequest request) {
+        log.warn("Face recognition error: {}", ex.getMessage());
+
+        ErrorResponse error = ErrorResponse.builder()
+            .timestamp(LocalDateTime.now())
+            .status(HttpStatus.UNPROCESSABLE_ENTITY.value())
+            .error(HttpStatus.UNPROCESSABLE_ENTITY.getReasonPhrase())
+            .message(ex.getMessage())
+            .errorCode(ex.getErrorCode())
+            .path(request.getRequestURI())
+            .build();
+
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY).body(error);
+    }
+
     @ExceptionHandler(InsufficientLeaveBalanceException.class)
     public ResponseEntity<ErrorResponse> handleInsufficientLeaveBalanceException(
         InsufficientLeaveBalanceException ex, HttpServletRequest request) {

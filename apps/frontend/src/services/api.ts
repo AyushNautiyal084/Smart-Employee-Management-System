@@ -36,6 +36,8 @@ import {
   type RoleCreateRequest,
   type RoleUpdateRequest,
   type Permission,
+  type FaceStatusResponse,
+  type FaceVerifyResponse,
 } from '@/types'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080/api/v1'
@@ -350,6 +352,47 @@ class ApiClient {
   getDownloadUrl(employeeId: number, documentId: number): string {
     const token = TokenManager.getAccessToken()
     return `${this.baseUrl}/employees/${employeeId}/documents/${documentId}/download${token ? `?token=${token}` : ''}`
+  }
+
+  // ============================================
+  // Face Recognition endpoints
+  // ============================================
+  async getFaceStatus(employeeId: number): Promise<ApiResponse<FaceStatusResponse>> {
+    return this.request(`/face/${employeeId}`)
+  }
+
+  async enrollFace(employeeId: number, file: File, registrationSource?: string): Promise<ApiResponse<FaceStatusResponse>> {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (registrationSource) formData.append('registrationSource', registrationSource)
+
+    return this.request(`/face/enroll/${employeeId}`, {
+      method: 'POST',
+      body: formData,
+      headers: {
+        // Content-Type is intentionally omitted — browser sets it with boundary
+      } as Record<string, string>
+    })
+  }
+
+  async deleteFace(employeeId: number): Promise<ApiResponse<void>> {
+    return this.request(`/face/${employeeId}`, {
+      method: 'DELETE'
+    })
+  }
+
+  async matchFace(file: File, threshold?: number): Promise<ApiResponse<FaceVerifyResponse>> {
+    const formData = new FormData()
+    formData.append('file', file)
+    if (threshold != null) formData.append('threshold', String(threshold))
+
+    return this.request('/face/match', {
+      method: 'POST',
+      body: formData,
+      headers: {
+        // Content-Type is intentionally omitted — browser sets it with boundary
+      } as Record<string, string>
+    })
   }
 
   // ============================================

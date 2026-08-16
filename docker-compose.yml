@@ -29,7 +29,7 @@ services:
   # PostgreSQL 16
   # ------------------------------------------------------------------
   postgres:
-    image: postgres:16-alpine
+    image: pgvector/pgvector:pg16
     container_name: sems-postgres-dev
     restart: unless-stopped
     environment:
@@ -97,6 +97,7 @@ services:
       MAIL_PORT:         ${MAIL_PORT:-587}
       MAIL_USERNAME:     ${MAIL_USERNAME:-}
       MAIL_PASSWORD:     ${MAIL_PASSWORD:-}
+      AI_SERVICE_BASE_URL: http://ai-service:8000
       JAVA_OPTS:         -Xms256m -Xmx512m -XX:+UseG1GC
     depends_on:
       postgres: { condition: service_healthy }
@@ -146,7 +147,7 @@ services:
     restart: unless-stopped
     environment:
       ENVIRONMENT:      development
-      EMBED_ENGINE:     fake
+      EMBED_ENGINE:     insightface
       LOG_LEVEL:        DEBUG
       LOG_JSON:         "true"
       STORAGE_PATH:     /app/data/faces.json

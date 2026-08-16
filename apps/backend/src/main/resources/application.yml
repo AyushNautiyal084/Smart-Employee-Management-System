@@ -29,13 +29,8 @@ spring:
         use_sql_comments: false
         generate_statistics: false
         cache:
-          use_second_level_cache: true
-          use_query_cache: true
-          region:
-            factory_class: org.hibernate.cache.jcache.JCacheRegionFactory
-        javax.cache:
-          provider: org.ehcache.jsr107.EhcacheCachingProvider
-          uri: classpath:ehcache.xml
+          use_second_level_cache: false
+          use_query_cache: false
 
   flyway:
     enabled: true
@@ -121,6 +116,14 @@ management:
       show-details: when_authorized
       probes:
         enabled: true
+  health:
+    mail:
+      # SMTP is optional (MAIL_USERNAME/MAIL_PASSWORD default to empty). Without
+      # credentials the MailHealthIndicator fails its test connection and drags
+      # the aggregate health status to DOWN, which also breaks the container
+      # healthcheck. Re-enable via MANAGEMENT_HEALTH_MAIL_ENABLED=true in
+      # environments where mail delivery is mandatory.
+      enabled: false
   metrics:
     export:
       prometheus:
@@ -162,6 +165,12 @@ app:
     allowed-headers: "*"
     allow-credentials: true
 
+  face-recognition:
+    base-url: ${AI_SERVICE_BASE_URL:http://localhost:8000}
+    connect-timeout: 5000
+    read-timeout: 30000
+    max-image-bytes: 10485760
+
 springdoc:
   api-docs:
     path: /v3/api-docs
@@ -181,15 +190,17 @@ springdoc:
 spring:
   config:
     activate:
-      on-profile: dev
+      on-profile: test
+
+  datasource:
+    url: jdbc:postgresql://localhost:5432/sems_test
+    username: ${DB_USERNAME:sems}
+    password: ${DB_PASSWORD:sems}
+    driver-class-name: org.postgresql.Driver
 
   jpa:
-    show-sql: true
     hibernate:
-      ddl-auto: update
-    properties:
-      hibernate:
-        generate_statistics: true
+      ddl-auto: create-drop
 
   flyway:
     enabled: false
@@ -223,8 +234,10 @@ spring:
       on-profile: test
 
   datasource:
-    url: jdbc:tc:postgresql:16:///sems_test
-    driver-class-name: org.testcontainers.jdbc.ContainerDatabaseDriver
+    url: jdbc:postgresql://localhost:5432/sems_test
+    username: sems_user
+    password: sems_password
+    driver-class-name: org.postgresql.Driver
 
   jpa:
     hibernate:
